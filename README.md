@@ -49,17 +49,7 @@ InternDesk is a production-ready, full-stack **Single Institute Student Activity
 
 ---
 
-## 3. Demo Credentials
-
-| Role | Name | Email | Password | Target Dashboard |
-| :--- | :--- | :--- | :--- | :--- |
-| **Student Intern (AI/ML)** | **Fenil Patel** | `fenil.patel@akashtechnolabs.com` | `Fenil@2026` | `/student/dashboard` |
-| **Student Intern (AI/ML)** | **Helly Leuva** | `hellyleuva.29@gmail.com` | `student123` | `/student/dashboard` |
-| **Student Intern (Fullstack)**| **Harshit Mehta** | `harshit.mehta@akashtechnolabs.com` | `Harshit@2026` | `/student/dashboard` |
-
----
-
-## 4. Quick Start & Development
+## 3. Quick Start & Development
 
 ### Installation
 ```bash
@@ -93,7 +83,7 @@ npx tsc --noEmit
 
 ---
 
-## 5. Database Migration
+## 4. Database Migration
 
 The Single Institute Edition schema and RLS policies are located at:
 `supabase/migrations/20261027_000001_single_institute_edition.sql`
@@ -106,7 +96,7 @@ It provisions:
 
 ---
 
-## 6. Security Boundaries
+## 5. Security Boundaries
 
 - **Zero Client Trust**: All user roles, student identifiers, and submission status changes are verified on the server.
 - **Formula Injection Shield**: CSV exports sanitize leading `=`, `+`, `-`, and `@` characters.
