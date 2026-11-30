@@ -593,7 +593,6 @@ export default function AdminDocumentsPage() {
                 <tr>
                   <th className="px-6 py-3 font-bold">Document</th>
                   <th className="px-4 py-3 font-bold">Candidate / Role</th>
-                  <th className="px-4 py-3 font-bold">Eligibility &amp; Verification</th>
                   <th className="px-4 py-3 font-bold">Status</th>
                   <th className="px-4 py-3 font-bold">Issue Date</th>
                   <th className="px-6 py-3 font-bold text-right">Actions</th>
@@ -602,7 +601,7 @@ export default function AdminDocumentsPage() {
               <tbody className="divide-y divide-slate-100 font-medium">
                 {filteredDocs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                    <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
                       No documents found matching criteria.
                     </td>
                   </tr>
@@ -631,18 +630,6 @@ export default function AdminDocumentsPage() {
                       <td className="px-4 py-3.5">
                         <span className="font-bold text-slate-900 block">{doc.student}</span>
                         <span className="text-[11px] text-slate-500 block">{doc.role}</span>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        {doc.status === "PENDING_APPROVAL" ? (
-                          <span className="text-[11px] text-amber-800 font-bold bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 flex items-center gap-1 w-max">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            Awaiting Admin Approval
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100">
-                            {doc.eligibility}
-                          </span>
-                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         {doc.status === "PENDING_APPROVAL" ? (
