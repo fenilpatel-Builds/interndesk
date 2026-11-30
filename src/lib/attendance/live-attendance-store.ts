@@ -7,6 +7,8 @@ export interface StudentLiveAttendance {
   studentName: string;
   studentEmail: string;
   technology: string;
+  college?: string;
+  currentTask?: string;
   status: "WORKING" | "ON_BREAK" | "COMPLETED" | "NOT_CHECKED_IN";
   clockInTime: string | null;
   clockOutTime: string | null;
@@ -33,39 +35,94 @@ function ensureDirectoryExists() {
   }
 }
 
+const DEFAULT_STUDENT_PROFILES: Record<
+  string,
+  {
+    technology: string;
+    college: string;
+    currentTask: string;
+    defaultStatus: "WORKING" | "ON_BREAK" | "COMPLETED" | "NOT_CHECKED_IN";
+    defaultClockIn: string | null;
+    defaultWorkedMinutes: number;
+    defaultBreak: string | null;
+    defaultBreakMinutes: number;
+    location: string;
+  }
+> = {
+  "fenil.patel@akashtechnolabs.com": {
+    technology: "AI & Machine Learning",
+    college: "Gujarat Technological University (GTU)",
+    currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
+    defaultStatus: "WORKING",
+    defaultClockIn: "09:15 AM",
+    defaultWorkedMinutes: 195,
+    defaultBreak: null,
+    defaultBreakMinutes: 10,
+    location: "Akash Technolabs - AI Lab 1",
+  },
+  "priya.sharma@akashtechnolabs.com": {
+    technology: "Full Stack Web Development",
+    college: "Silver Oak University",
+    currentTask: "Implementing Responsive UI Components & Letterhead Studio",
+    defaultStatus: "ON_BREAK",
+    defaultClockIn: "10:00 AM",
+    defaultWorkedMinutes: 135,
+    defaultBreak: "Lunch Break",
+    defaultBreakMinutes: 25,
+    location: "Akash Technolabs - Web Practicum",
+  },
+  "huntking001@gmail.com": {
+    technology: "Cloud Computing & DevOps",
+    college: "Nirma University",
+    currentTask: "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
+    defaultStatus: "WORKING",
+    defaultClockIn: "09:30 AM",
+    defaultWorkedMinutes: 180,
+    defaultBreak: null,
+    defaultBreakMinutes: 15,
+    location: "Akash Technolabs - Cloud Lab",
+  },
+  "huntking002@gmail.com": {
+    technology: "Cybersecurity & Ethical Hacking",
+    college: "Parul University",
+    currentTask: "Security Vulnerability Auditing & Cryptographic Verification",
+    defaultStatus: "WORKING",
+    defaultClockIn: "09:45 AM",
+    defaultWorkedMinutes: 165,
+    defaultBreak: null,
+    defaultBreakMinutes: 10,
+    location: "Akash Technolabs - Security Wing",
+  },
+  "huntarmy001@gmail.com": {
+    technology: "Python & Cloud DevOps",
+    college: "Gujarat Technological University (GTU)",
+    currentTask: "Awaiting Shift Punch-In (General Shift Window)",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
+    defaultWorkedMinutes: 0,
+    defaultBreak: null,
+    defaultBreakMinutes: 0,
+    location: "Akash Technolabs - Ahmedabad HQ",
+  },
+};
+
 function loadLiveRecords(): Record<string, Partial<StudentLiveAttendance>> {
   ensureDirectoryExists();
   if (!fs.existsSync(LIVE_ATTENDANCE_FILE)) {
-    // Seed initial live records
-    const initial: Record<string, Partial<StudentLiveAttendance>> = {
-      "huntarmy001@gmail.com": {
-        status: "WORKING",
-        clockInTime: "09:30 AM",
+    const initial: Record<string, Partial<StudentLiveAttendance>> = {};
+    Object.entries(DEFAULT_STUDENT_PROFILES).forEach(([email, prof]) => {
+      initial[email] = {
+        status: prof.defaultStatus,
+        clockInTime: prof.defaultClockIn,
         clockOutTime: null,
-        workedMinutes: 165,
-        currentBreak: null,
-        breakDurationMinutes: 15,
+        workedMinutes: prof.defaultWorkedMinutes,
+        currentBreak: prof.defaultBreak,
+        breakDurationMinutes: prof.defaultBreakMinutes,
         lastHeartbeat: new Date().toISOString(),
-      },
-      "fenil.patel@akashtechnolabs.com": {
-        status: "WORKING",
-        clockInTime: "09:15 AM",
-        clockOutTime: null,
-        workedMinutes: 180,
-        currentBreak: null,
-        breakDurationMinutes: 10,
-        lastHeartbeat: new Date().toISOString(),
-      },
-      "priya.sharma@akashtechnolabs.com": {
-        status: "ON_BREAK",
-        clockInTime: "10:00 AM",
-        clockOutTime: null,
-        currentBreak: "Lunch Break",
-        breakDurationMinutes: 25,
-        workedMinutes: 120,
-        lastHeartbeat: new Date().toISOString(),
-      },
-    };
+        location: prof.location,
+        currentTask: prof.currentTask,
+      };
+    });
     saveLiveRecords(initial);
     return initial;
   }
@@ -91,29 +148,36 @@ export class LiveAttendanceStore {
     const records = loadLiveRecords();
     const accounts = credentialsStore.getAll().filter((a) => a.role === "STUDENT");
 
-    const techMap: Record<string, string> = {
-      "huntarmy001@gmail.com": "AI/ML Systems",
-      "fenil.patel@akashtechnolabs.com": "AI/ML Engineering",
-      "priya.sharma@akashtechnolabs.com": "Full Stack Web Development",
-    };
-
     return accounts.map((acc, idx) => {
       const email = acc.email.toLowerCase().trim();
       const rec = records[email] || {};
+      const prof = DEFAULT_STUDENT_PROFILES[email] || {
+        technology: "Information Technology",
+        college: "Gujarat Technological University",
+        currentTask: "Practicum Training Session",
+        defaultStatus: "NOT_CHECKED_IN" as const,
+        defaultClockIn: null,
+        defaultWorkedMinutes: 0,
+        defaultBreak: null,
+        defaultBreakMinutes: 0,
+        location: "Akash Technolabs Campus",
+      };
 
       return {
         studentId: acc.id,
         studentName: acc.name,
         studentEmail: acc.email,
-        technology: techMap[email] || "Computer Science",
-        status: rec.status || "NOT_CHECKED_IN",
-        clockInTime: rec.clockInTime || null,
+        technology: rec.technology || prof.technology,
+        college: rec.college || prof.college,
+        currentTask: rec.currentTask || prof.currentTask,
+        status: rec.status || prof.defaultStatus,
+        clockInTime: rec.clockInTime !== undefined ? rec.clockInTime : prof.defaultClockIn,
         clockOutTime: rec.clockOutTime || null,
-        currentBreak: rec.currentBreak || null,
-        breakDurationMinutes: rec.breakDurationMinutes || 0,
-        workedMinutes: rec.workedMinutes || 0,
+        currentBreak: rec.currentBreak !== undefined ? rec.currentBreak : prof.defaultBreak,
+        breakDurationMinutes: rec.breakDurationMinutes !== undefined ? rec.breakDurationMinutes : prof.defaultBreakMinutes,
+        workedMinutes: rec.workedMinutes !== undefined ? rec.workedMinutes : prof.defaultWorkedMinutes,
         lastHeartbeat: rec.lastHeartbeat || new Date().toISOString(),
-        location: rec.location || "Akash Technolabs Campus",
+        location: rec.location || prof.location,
       };
     });
   }

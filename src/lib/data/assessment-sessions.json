@@ -1,5 +1,37 @@
 [
   {
+    "session_id": "ses_1796021096047_s42ou",
+    "assessment_id": "asm-uiux-04",
+    "assessment_title": "UI/UX Design Systems & Human-Centered Design Exam",
+    "student_email": "hellyleuva.29@gmail.com",
+    "student_name": "Helly Leuva",
+    "started_at": "2026-11-30T06:44:56.047Z",
+    "expires_at": "2026-11-30T07:04:56.046Z",
+    "duration_minutes": 20,
+    "saved_answers": {},
+    "marked_for_review": [],
+    "visited_questions": [
+      "q_ui_1"
+    ],
+    "tab_switch_count": 0,
+    "fullscreen_exit_count": 0,
+    "activity_logs": [
+      {
+        "timestamp": "2026-11-30T06:44:56.047Z",
+        "type": "START",
+        "details": "Secure examination started. Server timer scheduled until 2026-11-30T07:04:56.046Z"
+      },
+      {
+        "timestamp": "2026-11-30T06:44:56.050Z",
+        "type": "RECONNECT",
+        "details": "Proctor Alert: \"Proctor Notice: Tab switching detected. Maintain focus on the examination.\""
+      }
+    ],
+    "status": "ACTIVE",
+    "updated_at": "2026-11-30T06:44:56.050Z",
+    "proctor_message": "Proctor Notice: Tab switching detected. Maintain focus on the examination."
+  },
+  {
     "session_id": "ses_1795607080000_1rd5y",
     "assessment_id": "asm-uiux-04",
     "assessment_title": "UI/UX Design Systems & Human-Centered Design Exam",
@@ -27,7 +59,7 @@
         "details": "Proctor Alert: \"Proctor Notice: Tab switching detected. Maintain focus on the examination.\""
       }
     ],
-    "status": "ACTIVE",
+    "status": "EXPIRED",
     "updated_at": "2026-11-25T11:44:40.002Z",
     "proctor_message": "Proctor Notice: Tab switching detected. Maintain focus on the examination."
   },
