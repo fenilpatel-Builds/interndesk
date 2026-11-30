@@ -25,30 +25,35 @@ const BASE_STORAGE_KEY = "interndesk_timer_v4";
 const DAILY_TARGET_SECONDS = 8 * 3600; // 8 Hours (28,800s)
 const MAX_DAY_SECONDS = 24 * 3600; // 24 Hours (86,400s maximum day shift)
 
-export function getUserStorageKey(baseKey: string): string {
-  if (typeof window === "undefined") return baseKey;
+export function getUserEmailFromCookie(): string {
+  if (typeof window === "undefined") return "";
   try {
     const match = document.cookie.match(/(?:^|;\s*)(?:interndesk_user|akash_user)=([^;]+)/);
     if (match) {
       const raw = decodeURIComponent(match[1]).trim();
-      let email = "";
       if (raw.includes(".")) {
         const parts = raw.split(".");
         if (parts.length >= 2) {
           let b64 = parts[0].replace(/-/g, "+").replace(/_/g, "/");
           while (b64.length % 4) b64 += "=";
           const payload = JSON.parse(atob(b64));
-          email = payload?.email || "";
+          return (payload?.email || "").toLowerCase().trim();
         }
       } else {
         const payload = JSON.parse(raw);
-        email = payload?.email || "";
-      }
-      if (email) {
-        return `${baseKey}_${email.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
+        return (payload?.email || "").toLowerCase().trim();
       }
     }
   } catch {}
+  return "";
+}
+
+export function getUserStorageKey(baseKey: string): string {
+  if (typeof window === "undefined") return baseKey;
+  const email = getUserEmailFromCookie();
+  if (email) {
+    return `${baseKey}_${email.replace(/[^a-z0-9]/g, "_")}`;
+  }
   return baseKey;
 }
 
@@ -83,13 +88,15 @@ function notifyLiveAttendance(data: {
   currentBreak?: string;
   breakDurationMinutes?: number;
   workedMinutes?: number;
+  email?: string;
 }) {
   if (typeof window === "undefined") return;
+  const email = data.email || getUserEmailFromCookie();
   try {
     fetch("/api/attendance/live", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, email }),
     }).catch(() => {});
   } catch {}
 }

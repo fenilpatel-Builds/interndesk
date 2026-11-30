@@ -31,11 +31,11 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
     expect(first.commencementDate).toBe("01-06-2026");
     expect(first.continueUntilDate).toBe("30-11-2026");
 
-    // Verify second candidate (Priya Sharma - female detection)
+    // Verify second candidate (Helly Leuva - female detection)
     const second = candidates[1];
-    expect(second.studentName).toContain("Priya Sharma");
+    expect(second.studentName).toContain("Helly Leuva");
     expect(second.salutation).toBe("Ms.");
-    expect(second.technology).toContain("Full Stack");
+    expect(second.technology).toContain("AI/ML");
   });
 
   it("should parse spreadsheets with title banners, empty rows, and separate First/Last Name columns", () => {
@@ -138,10 +138,10 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
       },
       {
         id: "cand_2",
-        studentName: "Priya Sharma",
+        studentName: "Helly Leuva",
         salutation: "Ms.",
-        internshipPosition: "Web Developer Intern",
-        technology: "Full Stack Web Development",
+        internshipPosition: "AI/ML Engineering Intern",
+        technology: "AI/ML Engineering",
         commencementDate: "01-06-2026",
         continueUntilDate: "30-11-2026",
       },
@@ -172,7 +172,7 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
 
     expect(filenames.length).toBe(2);
     expect(filenames.some((f) => f.includes("Fenil_Patel"))).toBe(true);
-    expect(filenames.some((f) => f.includes("Priya_Sharma"))).toBe(true);
+    expect(filenames.some((f) => f.includes("Helly_Leuva"))).toBe(true);
 
     // Verify first PDF content header (starts with %PDF)
     const firstPdfBuffer = await zip.files[filenames[0]].async("uint8array");

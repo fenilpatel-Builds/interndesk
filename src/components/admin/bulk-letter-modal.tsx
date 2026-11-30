@@ -2180,7 +2180,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               <span>Explore Instant Demo Roster (5 Candidates)</span>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Test &amp; preview the letter studio immediately using 5 pre-configured demo candidates (Fenil Patel, Aarav Mehta, Ananya Joshi, Priya Sharma, Rohan Verma) without preparing a file.
+              Test &amp; preview the letter studio immediately using 5 pre-configured demo candidates (Fenil Patel, Aarav Mehta, Ananya Joshi, Helly Leuva, Rohan Verma) without preparing a file.
             </p>
           </div>
           <Button

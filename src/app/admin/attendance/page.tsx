@@ -43,8 +43,8 @@ interface LiveSummary {
 export default function AdminAttendancePage() {
   const [students, setStudents] = useState<StudentLiveItem[]>([]);
   const [summary, setSummary] = useState<LiveSummary>({
-    total: 5,
-    working: 2,
+    total: 7,
+    working: 4,
     onBreak: 1,
     completed: 1,
     notCheckedIn: 1,

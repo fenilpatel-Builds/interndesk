@@ -33,11 +33,11 @@ describe("Akash Technolabs Integration & Accounts", () => {
     expect(fenilAcc?.role).toBe("STUDENT");
     expect(fenilAcc?.organizationId).toBe("org-akash-01");
 
-    // 3. Priya Sharma (Full Stack Intern)
-    const priyaAcc = credentialsStore.findByEmail("priya.sharma@akashtechnolabs.com");
-    expect(priyaAcc).toBeDefined();
-    expect(priyaAcc?.name).toBe("Priya Sharma");
-    expect(priyaAcc?.role).toBe("STUDENT");
+    // 3. Helly Leuva (AI/ML Intern)
+    const hellyAcc = credentialsStore.findByEmail("hellyleuva.29@gmail.com");
+    expect(hellyAcc).toBeDefined();
+    expect(hellyAcc?.name).toBe("Helly Leuva");
+    expect(hellyAcc?.role).toBe("STUDENT");
 
     // 4. Fenil Patel (huntarmy001@gmail.com)
     const huntAcc = credentialsStore.findByEmail("huntarmy001@gmail.com");
@@ -79,7 +79,7 @@ describe("Akash Technolabs Integration & Accounts", () => {
 
   it("should generate, verify OTP and enforce RBAC routing for students and admins", () => {
     // 1. Generate & verify OTP for Student
-    const studentEmail = "priya.sharma@akashtechnolabs.com";
+    const studentEmail = "hellyleuva.29@gmail.com";
     const studentOtp = otpStore.generate(studentEmail);
     expect(studentOtp).toMatch(/^\d{6}$/);
 
@@ -107,8 +107,8 @@ describe("Akash Technolabs Integration & Accounts", () => {
     );
 
     // 1. Female candidate detection
-    expect(isFemaleCandidate("Ms. Priya Sharma")).toBe(true);
-    expect(isFemaleCandidate("Priya Sharma")).toBe(true);
+    expect(isFemaleCandidate("Ms. Helly Leuva")).toBe(true);
+    expect(isFemaleCandidate("Helly Leuva")).toBe(true);
     expect(isFemaleCandidate("Neha Patel")).toBe(true);
     expect(isFemaleCandidate("Pooja Shah")).toBe(true);
     expect(isFemaleCandidate("Ananya Desai")).toBe(true);
@@ -127,7 +127,7 @@ describe("Akash Technolabs Integration & Accounts", () => {
     // 3. Generate official PDF for female candidate with PHP / Laravel position
     const pdfBytes = await generateAkashOfferLetterPdf({
       salutation: "Ms.",
-      studentName: "Ms. Priya Sharma",
+      studentName: "Ms. Helly Leuva",
       internshipPosition: "PHP / Laravel Developer Intern",
       commencementDate: "3rd July 2026",
       continueUntilDate: "30th April 2027",

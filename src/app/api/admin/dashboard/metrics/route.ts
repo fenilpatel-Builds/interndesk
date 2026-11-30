@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
-import { credentialsStore } from "@/lib/auth/credentials-store";
 import { activityStore } from "@/lib/institute/activity-store";
 import { liveAttendanceStore } from "@/lib/attendance/live-attendance-store";
 import { documentStore } from "@/lib/documents/document-store";
+import { getUnifiedStudentList } from "@/lib/students/student-roster";
 
 export async function GET() {
   try {
-    const allAccounts = credentialsStore.getAll();
-    const students = allAccounts.filter((a) => a.role === "STUDENT");
+    const students = await getUnifiedStudentList();
     const totalStudents = students.length;
 
     const allSubmissions = activityStore.getSubmissions();
@@ -36,31 +35,14 @@ export async function GET() {
     const breakPct = totalStudents > 0 ? Math.round((onBreak / totalStudents) * 100) : 0;
     const notCheckedInPct = totalStudents > 0 ? Math.round((notCheckedIn / totalStudents) * 100) : 0;
 
-    const studentCollegeMap: Record<string, string> = {
-      "fenil.patel@akashtechnolabs.com": "Gujarat Technological University (GTU)",
-      "priya.sharma@akashtechnolabs.com": "Silver Oak University",
-      "huntking001@gmail.com": "Nirma University",
-      "huntking002@gmail.com": "Parul University",
-      "huntarmy001@gmail.com": "Gujarat Technological University (GTU)",
-    };
-
-    const studentTechMap: Record<string, string> = {
-      "fenil.patel@akashtechnolabs.com": "AI & Machine Learning",
-      "priya.sharma@akashtechnolabs.com": "Full Stack Web Development",
-      "huntking001@gmail.com": "Cloud Computing & DevOps",
-      "huntking002@gmail.com": "Cybersecurity & Ethical Hacking",
-      "huntarmy001@gmail.com": "Python & Cloud DevOps",
-    };
-
-    const recentRegistrations = students.slice(0, 10).map((s, idx) => {
-      const regDate = s.createdAt ? new Date(s.createdAt) : new Date();
-      const email = s.email.toLowerCase().trim();
+    const recentRegistrations = students.map((s) => {
+      const regDate = s.joinedDate ? new Date(s.joinedDate) : new Date("2026-10-01");
       return {
         id: s.id,
         student: s.name,
         email: s.email,
-        college: studentCollegeMap[email] || "Akash Technolabs Campus",
-        technology: studentTechMap[email] || "Information Technology",
+        college: s.college,
+        technology: s.technology,
         status: "APPROVED",
         date: regDate.toLocaleDateString("en-US", {
           month: "short",

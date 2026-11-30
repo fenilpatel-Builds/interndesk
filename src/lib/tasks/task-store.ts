@@ -105,8 +105,8 @@ const INITIAL_TASKS: TaskItem[] = [
     groupName: "Akash AI & Full-Stack Capstone Team",
     groupMembers: [
       "huntarmy001@gmail.com",
-      "fenil.patel@akashtechnolabs.com",
-      "priya.sharma@akashtechnolabs.com",
+      "hellyleuva.29@gmail.com",
+      "huntking001@gmail.com",
     ],
     progress: 60,
     completionNotes: "Initial modules and document generation completed. Currently completing group coordination.",

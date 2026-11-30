@@ -54,7 +54,7 @@ InternDesk is a production-ready, full-stack **Single Institute Student Activity
 | Role | Name | Email | Password | Target Dashboard |
 | :--- | :--- | :--- | :--- | :--- |
 | **Student Intern (AI/ML)** | **Fenil Patel** | `fenil.patel@akashtechnolabs.com` | `Fenil@2026` | `/student/dashboard` |
-| **Student Intern (Cloud)** | **Priya Sharma** | `priya.sharma@akashtechnolabs.com` | `Priya@2026` | `/student/dashboard` |
+| **Student Intern (AI/ML)** | **Helly Leuva** | `hellyleuva.29@gmail.com` | `student123` | `/student/dashboard` |
 | **Student Intern (Fullstack)**| **Harshit Mehta** | `harshit.mehta@akashtechnolabs.com` | `Harshit@2026` | `/student/dashboard` |
 
 ---

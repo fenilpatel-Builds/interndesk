@@ -40,7 +40,7 @@ export default function AdminDailyReportsPage() {
     },
     {
       id: "dr2",
-      student: "Priya Patel",
+      student: "Helly Leuva",
       date: "2026-10-07",
       status: "SUBMITTED",
       entries: [

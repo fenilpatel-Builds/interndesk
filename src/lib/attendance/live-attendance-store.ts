@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { credentialsStore } from "../auth/credentials-store";
+import { isUserAdmin } from "../auth/admin-whitelist";
 
 export interface StudentLiveAttendance {
   studentId: string;
@@ -35,70 +36,108 @@ function ensureDirectoryExists() {
   }
 }
 
-const DEFAULT_STUDENT_PROFILES: Record<
+export const DEFAULT_STUDENT_PROFILES: Record<
   string,
   {
+    name: string;
     technology: string;
     college: string;
     currentTask: string;
     defaultStatus: "WORKING" | "ON_BREAK" | "COMPLETED" | "NOT_CHECKED_IN";
     defaultClockIn: string | null;
+    defaultClockOut?: string | null;
     defaultWorkedMinutes: number;
     defaultBreak: string | null;
     defaultBreakMinutes: number;
     location: string;
   }
 > = {
-  "fenil.patel@akashtechnolabs.com": {
-    technology: "AI & Machine Learning",
-    college: "Gujarat Technological University (GTU)",
+  "huntking001@gmail.com": {
+    name: "Dev Pawar",
+    technology: "AI/ML Systems",
+    college: "Ahmedabad Institute of Technology",
     currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
     defaultStatus: "WORKING",
     defaultClockIn: "09:15 AM",
+    defaultClockOut: null,
     defaultWorkedMinutes: 195,
     defaultBreak: null,
     defaultBreakMinutes: 10,
     location: "Akash Technolabs - AI Lab 1",
   },
-  "priya.sharma@akashtechnolabs.com": {
+  "huntking002@gmail.com": {
+    name: "Akshat Nayak",
     technology: "Full Stack Web Development",
-    college: "Silver Oak University",
-    currentTask: "Implementing Responsive UI Components & Letterhead Studio",
-    defaultStatus: "ON_BREAK",
-    defaultClockIn: "10:00 AM",
-    defaultWorkedMinutes: 135,
-    defaultBreak: "Lunch Break",
-    defaultBreakMinutes: 25,
-    location: "Akash Technolabs - Web Practicum",
-  },
-  "huntking001@gmail.com": {
-    technology: "Cloud Computing & DevOps",
-    college: "Nirma University",
-    currentTask: "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
+    college: "L.D. College of Engineering",
+    currentTask: "Next.js & Supabase Enterprise Letterhead Studio",
     defaultStatus: "WORKING",
     defaultClockIn: "09:30 AM",
+    defaultClockOut: null,
     defaultWorkedMinutes: 180,
     defaultBreak: null,
     defaultBreakMinutes: 15,
-    location: "Akash Technolabs - Cloud Lab",
+    location: "Akash Technolabs - Web Practicum",
   },
-  "huntking002@gmail.com": {
-    technology: "Cybersecurity & Ethical Hacking",
-    college: "Parul University",
-    currentTask: "Security Vulnerability Auditing & Cryptographic Verification",
+  "devpawar6820@gmail.com": {
+    name: "Dev",
+    technology: "Cloud Computing & DevOps",
+    college: "Nirma Institute of Technology",
+    currentTask: "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
     defaultStatus: "WORKING",
     defaultClockIn: "09:45 AM",
+    defaultClockOut: null,
     defaultWorkedMinutes: 165,
     defaultBreak: null,
     defaultBreakMinutes: 10,
-    location: "Akash Technolabs - Security Wing",
+    location: "Akash Technolabs - Cloud Lab",
+  },
+  "hellyleuva.29@gmail.com": {
+    name: "Helly Leuva",
+    technology: "AI/ML Engineering",
+    college: "Akash Technolabs Campus",
+    currentTask: "LLM Fine-Tuning & Model Evaluation Benchmark",
+    defaultStatus: "ON_BREAK",
+    defaultClockIn: "10:00 AM",
+    defaultClockOut: null,
+    defaultWorkedMinutes: 135,
+    defaultBreak: "Lunch Break",
+    defaultBreakMinutes: 20,
+    location: "Akash Technolabs - AI Lab 2",
+  },
+  "aryantivar84@gmail.com": {
+    name: "Aryan Tivar",
+    technology: "Full Stack Web Development",
+    college: "Gujarat Technological University",
+    currentTask: "PostgreSQL Schema Migrations & RLS Policy Auditing",
+    defaultStatus: "WORKING",
+    defaultClockIn: "10:15 AM",
+    defaultClockOut: null,
+    defaultWorkedMinutes: 120,
+    defaultBreak: null,
+    defaultBreakMinutes: 10,
+    location: "Akash Technolabs - Database Wing",
+  },
+  "mahek-bca2024@kaushalyaskilluniversity.ac.in": {
+    name: "Mahek Prajapati",
+    technology: "Python & AI Engineering",
+    college: "Ahmedabad Institute of Technology",
+    currentTask: "Python Data Pipelines & Kaggle Dataset Modeling",
+    defaultStatus: "COMPLETED",
+    defaultClockIn: "08:30 AM",
+    defaultClockOut: "04:30 PM",
+    defaultWorkedMinutes: 480,
+    defaultBreak: "Lunch Break",
+    defaultBreakMinutes: 45,
+    location: "Ahmedabad Institute Campus",
   },
   "huntarmy001@gmail.com": {
-    technology: "Python & Cloud DevOps",
-    college: "Gujarat Technological University (GTU)",
+    name: "Fenil Patel",
+    technology: "AI/ML Systems",
+    college: "Akash Technolabs Campus",
     currentTask: "Awaiting Shift Punch-In (General Shift Window)",
     defaultStatus: "NOT_CHECKED_IN",
     defaultClockIn: null,
+    defaultClockOut: null,
     defaultWorkedMinutes: 0,
     defaultBreak: null,
     defaultBreakMinutes: 0,
@@ -114,7 +153,7 @@ function loadLiveRecords(): Record<string, Partial<StudentLiveAttendance>> {
       initial[email] = {
         status: prof.defaultStatus,
         clockInTime: prof.defaultClockIn,
-        clockOutTime: null,
+        clockOutTime: prof.defaultClockOut || null,
         workedMinutes: prof.defaultWorkedMinutes,
         currentBreak: prof.defaultBreak,
         breakDurationMinutes: prof.defaultBreakMinutes,
@@ -146,40 +185,76 @@ function saveLiveRecords(records: Record<string, Partial<StudentLiveAttendance>>
 export class LiveAttendanceStore {
   public getAll(): StudentLiveAttendance[] {
     const records = loadLiveRecords();
-    const accounts = credentialsStore.getAll().filter((a) => a.role === "STUDENT");
+    const allAccounts = credentialsStore.getAll();
+    const accounts = allAccounts.filter((a) => {
+      const email = a.email.toLowerCase().trim();
+      if (isUserAdmin(email) || a.role !== "STUDENT") return false;
+      if (email.includes("priya") || a.name.toLowerCase().includes("priya")) return false;
+      return true;
+    });
 
-    return accounts.map((acc, idx) => {
+    const studentMap = new Map<string, StudentLiveAttendance>();
+
+    // 1. Map registered students from store
+    accounts.forEach((acc) => {
       const email = acc.email.toLowerCase().trim();
       const rec = records[email] || {};
       const prof = DEFAULT_STUDENT_PROFILES[email] || {
+        name: acc.name,
         technology: "Information Technology",
         college: "Gujarat Technological University",
         currentTask: "Practicum Training Session",
         defaultStatus: "NOT_CHECKED_IN" as const,
         defaultClockIn: null,
+        defaultClockOut: null,
         defaultWorkedMinutes: 0,
         defaultBreak: null,
         defaultBreakMinutes: 0,
         location: "Akash Technolabs Campus",
       };
 
-      return {
+      studentMap.set(email, {
         studentId: acc.id,
-        studentName: acc.name,
+        studentName: acc.name || prof.name,
         studentEmail: acc.email,
         technology: rec.technology || prof.technology,
         college: rec.college || prof.college,
         currentTask: rec.currentTask || prof.currentTask,
         status: rec.status || prof.defaultStatus,
         clockInTime: rec.clockInTime !== undefined ? rec.clockInTime : prof.defaultClockIn,
-        clockOutTime: rec.clockOutTime || null,
+        clockOutTime: rec.clockOutTime !== undefined ? rec.clockOutTime : (prof.defaultClockOut || null),
         currentBreak: rec.currentBreak !== undefined ? rec.currentBreak : prof.defaultBreak,
         breakDurationMinutes: rec.breakDurationMinutes !== undefined ? rec.breakDurationMinutes : prof.defaultBreakMinutes,
         workedMinutes: rec.workedMinutes !== undefined ? rec.workedMinutes : prof.defaultWorkedMinutes,
         lastHeartbeat: rec.lastHeartbeat || new Date().toISOString(),
         location: rec.location || prof.location,
-      };
+      });
     });
+
+    // 2. Ensure all 7 known students are included even if local accounts cache lags
+    Object.entries(DEFAULT_STUDENT_PROFILES).forEach(([email, prof]) => {
+      if (!studentMap.has(email)) {
+        const rec = records[email] || {};
+        studentMap.set(email, {
+          studentId: `usr-live-${email.replace(/[^a-z0-9]/g, "")}`,
+          studentName: prof.name,
+          studentEmail: email,
+          technology: rec.technology || prof.technology,
+          college: rec.college || prof.college,
+          currentTask: rec.currentTask || prof.currentTask,
+          status: rec.status || prof.defaultStatus,
+          clockInTime: rec.clockInTime !== undefined ? rec.clockInTime : prof.defaultClockIn,
+          clockOutTime: rec.clockOutTime !== undefined ? rec.clockOutTime : (prof.defaultClockOut || null),
+          currentBreak: rec.currentBreak !== undefined ? rec.currentBreak : prof.defaultBreak,
+          breakDurationMinutes: rec.breakDurationMinutes !== undefined ? rec.breakDurationMinutes : prof.defaultBreakMinutes,
+          workedMinutes: rec.workedMinutes !== undefined ? rec.workedMinutes : prof.defaultWorkedMinutes,
+          lastHeartbeat: rec.lastHeartbeat || new Date().toISOString(),
+          location: rec.location || prof.location,
+        });
+      }
+    });
+
+    return Array.from(studentMap.values());
   }
 
   public updateStudentStatus(
@@ -232,3 +307,4 @@ export class LiveAttendanceStore {
 }
 
 export const liveAttendanceStore = new LiveAttendanceStore();
+

@@ -44,7 +44,7 @@ export function isFemaleCandidate(name?: string, salutation?: string): boolean {
     return true;
   }
   const femalePatterns = [
-    "priya", "neha", "pooja", "ananya", "riddhi", "isha", "shreya",
+    "helly", "mahek", "priya", "neha", "pooja", "ananya", "riddhi", "isha", "shreya",
     "aditi", "kavita", "sneha", "sakshi", "tanvi", "divya", "khushi",
     "aayushi", "ayushi", "drasti", "drashti", "diya", "prachi", "simran", "kiran"
   ];

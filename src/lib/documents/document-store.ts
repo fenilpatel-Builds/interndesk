@@ -336,7 +336,7 @@ function loadFromDisk(): OfficialOfferLetter[] {
         const rawName = (d.recipient_name || "").replace(/^(Mr\.|Ms\.)\s*/i, "").trim();
         const sal =
           d.template_data?.salutation ||
-          (rawName.toLowerCase().includes("priya") ||
+          (rawName.toLowerCase().includes("mahek") ||
           rawName.toLowerCase().includes("helly") ||
           rawName.toLowerCase().includes("ananya")
             ? "Ms."
@@ -825,10 +825,18 @@ export class DocumentStore {
     }
 
     this.docs = loadFromDisk();
-    const docCount = this.docs.length + 1;
+    let maxNum = 0;
+    this.docs.forEach((d) => {
+      const match = (d.document_number || "").match(/DOC(\d+)/i);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+    const docCount = Math.max(this.docs.length + 1, maxNum + 1);
     const documentNumber = `ID-AKT-2026-DOC${docCount.toString().padStart(2, "0")}`;
-    const verificationCode = `VRF-AKT-${Date.now().toString().slice(-4)}-GEN`;
-    const docId = `doc-akt-${Date.now()}`;
+    const verificationCode = `VRF-AKT-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
+    const docId = `doc-akt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     const formattedRecipient = `${payload.salutation} ${payload.studentName.trim()}`;
 
@@ -839,8 +847,8 @@ export class DocumentStore {
       const lowerName = cleanStudentName.toLowerCase();
       if (lowerName === "fenil patel" || lowerName.includes("fenil")) {
         cleanRecipientEmail = "fenil.patel@akashtechnolabs.com";
-      } else if (lowerName === "priya sharma" || lowerName.includes("priya")) {
-        cleanRecipientEmail = "priya.sharma@akashtechnolabs.com";
+      } else if (lowerName === "helly leuva" || lowerName.includes("helly")) {
+        cleanRecipientEmail = "hellyleuva.29@gmail.com";
       } else if (lowerName === "dev pawar" || lowerName.includes("dev")) {
         cleanRecipientEmail = "huntking001@gmail.com";
       } else if (lowerName === "akshat nayak" || lowerName.includes("akshat")) {

@@ -84,18 +84,6 @@
     "createdAt": "2026-10-29T05:17:55.287Z"
   },
   {
-    "id": "usr-student-priya",
-    "email": "priya.sharma@akashtechnolabs.com",
-    "passwordHash": "61b212556d1575307266eb7b8c598a957935f2a32c25ff9f9b2b045ff56d9c9e",
-    "salt": "saltpriya123",
-    "name": "Priya Sharma",
-    "role": "STUDENT",
-    "organizationId": "org-akash-01",
-    "organizationName": "Akash Technolabs",
-    "organizationType": "CORPORATE",
-    "createdAt": "2026-10-26T05:45:49.390Z"
-  },
-  {
     "id": "usr-1793772247969-598",
     "email": "huntking001@gmail.com",
     "passwordHash": "807450079af85388f2e311216c435aa89db7b318b6c08b676400ccf81a6961d4",
@@ -118,5 +106,53 @@
     "organizationName": "Akash Technolabs",
     "organizationType": "CORPORATE",
     "createdAt": "2026-11-04T06:04:07.973Z"
+  },
+  {
+    "id": "usr-1793772247975-101",
+    "email": "devpawar6820@gmail.com",
+    "name": "Dev",
+    "role": "STUDENT",
+    "organizationId": "org-akash-01",
+    "organizationName": "Akash Technolabs",
+    "organizationType": "CORPORATE",
+    "createdAt": "2026-11-04T06:00:00.000Z",
+    "passwordHash": "f411b31f06851dd023e1721acbd3884e904fc57cd03da10bbad91d86a298139c",
+    "salt": "2739d5af5d61a199c244dc568b8858e7"
+  },
+  {
+    "id": "usr-1793772247976-102",
+    "email": "hellyleuva.29@gmail.com",
+    "name": "Helly Leuva",
+    "role": "STUDENT",
+    "organizationId": "org-akash-01",
+    "organizationName": "Akash Technolabs",
+    "organizationType": "CORPORATE",
+    "createdAt": "2026-11-04T06:00:00.000Z",
+    "passwordHash": "93efea33c6ca54eabe0e160a9b26ee5a4b90a45c8f8fc557acc46330820cb6f2",
+    "salt": "32fddd5bc61e9afb0f80ff4930354a81"
+  },
+  {
+    "id": "usr-1793772247977-103",
+    "email": "aryantivar84@gmail.com",
+    "name": "Aryan Tivar",
+    "role": "STUDENT",
+    "organizationId": "org-akash-01",
+    "organizationName": "Akash Technolabs",
+    "organizationType": "CORPORATE",
+    "createdAt": "2026-11-04T06:00:00.000Z",
+    "passwordHash": "249570d10890e2711a17c22cc3d3aedf391a2a97377a1cb2e3b482fc201375e1",
+    "salt": "a602764ba35aff561a7613d0b7ad98e3"
+  },
+  {
+    "id": "usr-1793772247978-104",
+    "email": "mahek-bca2024@kaushalyaskilluniversity.ac.in",
+    "name": "Mahek Prajapati",
+    "role": "STUDENT",
+    "organizationId": "org-akash-01",
+    "organizationName": "Akash Technolabs",
+    "organizationType": "CORPORATE",
+    "createdAt": "2026-11-04T06:00:00.000Z",
+    "passwordHash": "a5a122511165b6577fedd14185ab2b9efe18d80063d8e0ff33ba1d919008f118",
+    "salt": "f48acfd95bd25c57742878107013b13d"
   }
 ]

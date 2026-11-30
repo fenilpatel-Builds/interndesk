@@ -108,7 +108,7 @@ export const INSTITUTE_CONFIG: InstituteConfig = {
       id: "dept-aiml",
       name: "Artificial Intelligence & Machine Learning",
       code: "AIML",
-      headOfDepartment: "Dr. Priya Sharma",
+      headOfDepartment: "Dr. Rajesh Shah",
       description: "Deep learning, neural networks, predictive models, NLP, and intelligent agents.",
     },
     {
