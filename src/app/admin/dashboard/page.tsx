@@ -115,31 +115,47 @@ export default function AdminDashboardPage() {
     attendanceCompliance: "98.4%",
     certificates: 56,
     attendance: {
-      present: 6,
-      presentPct: "86%",
-      working: 4,
-      workingPct: "57%",
-      onBreak: 1,
-      breakPct: "14%",
-      notCheckedIn: 1,
-      notCheckedInPct: "14%",
+      present: 0,
+      presentPct: "0%",
+      working: 0,
+      workingPct: "0%",
+      onBreak: 0,
+      breakPct: "0%",
+      notCheckedIn: 7,
+      notCheckedInPct: "100%",
     },
   });
 
   const [liveSessions, setLiveSessions] = useState<StudentLiveItem[]>([
+    {
+      studentId: "usr-1793251075106-352",
+      studentName: "Fenil Patel",
+      studentEmail: "huntarmy001@gmail.com",
+      technology: "AI/ML Systems",
+      college: "Akash Technolabs Campus",
+      currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
+      clockOutTime: null,
+      currentBreak: null,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
+      lastHeartbeat: new Date().toISOString(),
+      location: "Akash Technolabs - AI Lab 1",
+    },
     {
       studentId: "usr-1793772247969-598",
       studentName: "Dev Pawar",
       studentEmail: "huntking001@gmail.com",
       technology: "AI/ML Systems",
       college: "Ahmedabad Institute of Technology",
-      currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
-      status: "WORKING",
-      clockInTime: "09:15 AM",
+      currentTask: "Deep Learning Model Optimization & Vector Embeddings",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
       clockOutTime: null,
       currentBreak: null,
-      breakDurationMinutes: 10,
-      workedMinutes: 195,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
       location: "Akash Technolabs - AI Lab 1",
     },
@@ -150,12 +166,12 @@ export default function AdminDashboardPage() {
       technology: "Full Stack Web Development",
       college: "L.D. College of Engineering",
       currentTask: "Next.js & Supabase Enterprise Letterhead Studio",
-      status: "WORKING",
-      clockInTime: "09:30 AM",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
       clockOutTime: null,
       currentBreak: null,
-      breakDurationMinutes: 15,
-      workedMinutes: 180,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
       location: "Akash Technolabs - Web Practicum",
     },
@@ -166,12 +182,12 @@ export default function AdminDashboardPage() {
       technology: "Cloud Computing & DevOps",
       college: "Nirma Institute of Technology",
       currentTask: "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
-      status: "WORKING",
-      clockInTime: "09:45 AM",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
       clockOutTime: null,
       currentBreak: null,
-      breakDurationMinutes: 10,
-      workedMinutes: 165,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
       location: "Akash Technolabs - Cloud Lab",
     },
@@ -182,12 +198,12 @@ export default function AdminDashboardPage() {
       technology: "AI/ML Engineering",
       college: "Akash Technolabs Campus",
       currentTask: "LLM Fine-Tuning & Model Evaluation Benchmark",
-      status: "ON_BREAK",
-      clockInTime: "10:00 AM",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
       clockOutTime: null,
-      currentBreak: "Lunch Break",
-      breakDurationMinutes: 20,
-      workedMinutes: 135,
+      currentBreak: null,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
       location: "Akash Technolabs - AI Lab 2",
     },
@@ -198,12 +214,12 @@ export default function AdminDashboardPage() {
       technology: "Full Stack Web Development",
       college: "Gujarat Technological University",
       currentTask: "PostgreSQL Schema Migrations & RLS Policy Auditing",
-      status: "WORKING",
-      clockInTime: "10:15 AM",
+      status: "NOT_CHECKED_IN",
+      clockInTime: null,
       clockOutTime: null,
       currentBreak: null,
-      breakDurationMinutes: 10,
-      workedMinutes: 120,
+      breakDurationMinutes: 0,
+      workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
       location: "Akash Technolabs - Database Wing",
     },
@@ -214,22 +230,6 @@ export default function AdminDashboardPage() {
       technology: "Python & AI Engineering",
       college: "Ahmedabad Institute of Technology",
       currentTask: "Python Data Pipelines & Kaggle Dataset Modeling",
-      status: "COMPLETED",
-      clockInTime: "08:30 AM",
-      clockOutTime: "04:30 PM",
-      workedMinutes: 480,
-      currentBreak: "Lunch Break",
-      breakDurationMinutes: 45,
-      lastHeartbeat: new Date().toISOString(),
-      location: "Ahmedabad Institute Campus",
-    },
-    {
-      studentId: "usr-1793251075106-352",
-      studentName: "Fenil Patel",
-      studentEmail: "huntarmy001@gmail.com",
-      technology: "AI/ML Systems",
-      college: "Akash Technolabs Campus",
-      currentTask: "Awaiting Shift Punch-In (General Shift Window)",
       status: "NOT_CHECKED_IN",
       clockInTime: null,
       clockOutTime: null,
@@ -237,7 +237,7 @@ export default function AdminDashboardPage() {
       breakDurationMinutes: 0,
       workedMinutes: 0,
       lastHeartbeat: new Date().toISOString(),
-      location: "Akash Technolabs - Ahmedabad HQ",
+      location: "Ahmedabad Institute Campus",
     },
   ]);
 
@@ -435,7 +435,7 @@ export default function AdminDashboardPage() {
               </h2>
 
               <p className="text-xs sm:text-sm text-slate-200 max-w-xl leading-relaxed">
-                Live monitoring active for <strong>5 registered intern accounts</strong> across AI/ML, Web, Cloud &amp; Cybersecurity cohorts. Shift telemetry is synchronized with the live database.
+                Live monitoring active for <strong>7 registered intern accounts</strong> across AI/ML, Web, Cloud &amp; DevOps cohorts. Shift telemetry is synchronized with the live database.
               </p>
             </div>
 
@@ -464,10 +464,10 @@ export default function AdminDashboardPage() {
               <div className="space-y-2 text-xs">
                 <div className="flex items-center gap-1.5 text-emerald-300 font-bold">
                   <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Corporate General Shift</span>
+                  <span>Practicum Working Shift</span>
                 </div>
                 <p className="text-[11px] text-slate-300">
-                  09:00 AM – 06:00 PM IST
+                  10:00 AM – 07:00 PM IST
                 </p>
                 <div className="flex items-center gap-2">
                   <Button
@@ -976,7 +976,7 @@ export default function AdminDashboardPage() {
                           {session.clockInTime ? (
                             <span className="text-slate-900 font-bold">{session.clockInTime}</span>
                           ) : (
-                            <span className="text-slate-400 italic">Pending</span>
+                            <span className="text-slate-400 font-medium">Pending Punch</span>
                           )}
                         </td>
 

@@ -10,6 +10,8 @@ export interface StudentLiveAttendance {
   technology: string;
   college?: string;
   currentTask?: string;
+  shiftHours?: string;
+  workDate?: string;
   status: "WORKING" | "ON_BREAK" | "COMPLETED" | "NOT_CHECKED_IN";
   clockInTime: string | null;
   clockOutTime: string | null;
@@ -43,6 +45,7 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: string;
     college: string;
     currentTask: string;
+    shiftHours: string;
     defaultStatus: "WORKING" | "ON_BREAK" | "COMPLETED" | "NOT_CHECKED_IN";
     defaultClockIn: string | null;
     defaultClockOut?: string | null;
@@ -52,17 +55,32 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     location: string;
   }
 > = {
+  "huntarmy001@gmail.com": {
+    name: "Fenil Patel",
+    technology: "AI/ML Systems",
+    college: "Akash Technolabs Campus",
+    currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
+    defaultClockOut: null,
+    defaultWorkedMinutes: 0,
+    defaultBreak: null,
+    defaultBreakMinutes: 0,
+    location: "Akash Technolabs - AI Lab 1",
+  },
   "huntking001@gmail.com": {
     name: "Dev Pawar",
     technology: "AI/ML Systems",
     college: "Ahmedabad Institute of Technology",
-    currentTask: "PyTorch Deep Learning & Computer Vision Inference Pipeline",
-    defaultStatus: "WORKING",
-    defaultClockIn: "09:15 AM",
+    currentTask: "Deep Learning Model Optimization & Vector Embeddings",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
     defaultClockOut: null,
-    defaultWorkedMinutes: 195,
+    defaultWorkedMinutes: 0,
     defaultBreak: null,
-    defaultBreakMinutes: 10,
+    defaultBreakMinutes: 0,
     location: "Akash Technolabs - AI Lab 1",
   },
   "huntking002@gmail.com": {
@@ -70,12 +88,13 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: "Full Stack Web Development",
     college: "L.D. College of Engineering",
     currentTask: "Next.js & Supabase Enterprise Letterhead Studio",
-    defaultStatus: "WORKING",
-    defaultClockIn: "09:30 AM",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
     defaultClockOut: null,
-    defaultWorkedMinutes: 180,
+    defaultWorkedMinutes: 0,
     defaultBreak: null,
-    defaultBreakMinutes: 15,
+    defaultBreakMinutes: 0,
     location: "Akash Technolabs - Web Practicum",
   },
   "devpawar6820@gmail.com": {
@@ -83,12 +102,13 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: "Cloud Computing & DevOps",
     college: "Nirma Institute of Technology",
     currentTask: "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
-    defaultStatus: "WORKING",
-    defaultClockIn: "09:45 AM",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
     defaultClockOut: null,
-    defaultWorkedMinutes: 165,
+    defaultWorkedMinutes: 0,
     defaultBreak: null,
-    defaultBreakMinutes: 10,
+    defaultBreakMinutes: 0,
     location: "Akash Technolabs - Cloud Lab",
   },
   "hellyleuva.29@gmail.com": {
@@ -96,12 +116,13 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: "AI/ML Engineering",
     college: "Akash Technolabs Campus",
     currentTask: "LLM Fine-Tuning & Model Evaluation Benchmark",
-    defaultStatus: "ON_BREAK",
-    defaultClockIn: "10:00 AM",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
     defaultClockOut: null,
-    defaultWorkedMinutes: 135,
-    defaultBreak: "Lunch Break",
-    defaultBreakMinutes: 20,
+    defaultWorkedMinutes: 0,
+    defaultBreak: null,
+    defaultBreakMinutes: 0,
     location: "Akash Technolabs - AI Lab 2",
   },
   "aryantivar84@gmail.com": {
@@ -109,12 +130,13 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: "Full Stack Web Development",
     college: "Gujarat Technological University",
     currentTask: "PostgreSQL Schema Migrations & RLS Policy Auditing",
-    defaultStatus: "WORKING",
-    defaultClockIn: "10:15 AM",
+    shiftHours: "10:00 AM – 07:00 PM",
+    defaultStatus: "NOT_CHECKED_IN",
+    defaultClockIn: null,
     defaultClockOut: null,
-    defaultWorkedMinutes: 120,
+    defaultWorkedMinutes: 0,
     defaultBreak: null,
-    defaultBreakMinutes: 10,
+    defaultBreakMinutes: 0,
     location: "Akash Technolabs - Database Wing",
   },
   "mahek-bca2024@kaushalyaskilluniversity.ac.in": {
@@ -122,26 +144,14 @@ export const DEFAULT_STUDENT_PROFILES: Record<
     technology: "Python & AI Engineering",
     college: "Ahmedabad Institute of Technology",
     currentTask: "Python Data Pipelines & Kaggle Dataset Modeling",
-    defaultStatus: "COMPLETED",
-    defaultClockIn: "08:30 AM",
-    defaultClockOut: "04:30 PM",
-    defaultWorkedMinutes: 480,
-    defaultBreak: "Lunch Break",
-    defaultBreakMinutes: 45,
-    location: "Ahmedabad Institute Campus",
-  },
-  "huntarmy001@gmail.com": {
-    name: "Fenil Patel",
-    technology: "AI/ML Systems",
-    college: "Akash Technolabs Campus",
-    currentTask: "Awaiting Shift Punch-In (General Shift Window)",
+    shiftHours: "10:00 AM – 07:00 PM",
     defaultStatus: "NOT_CHECKED_IN",
     defaultClockIn: null,
     defaultClockOut: null,
     defaultWorkedMinutes: 0,
     defaultBreak: null,
     defaultBreakMinutes: 0,
-    location: "Akash Technolabs - Ahmedabad HQ",
+    location: "Ahmedabad Institute Campus",
   },
 };
 
@@ -220,6 +230,7 @@ export class LiveAttendanceStore {
         technology: rec.technology || prof.technology,
         college: rec.college || prof.college,
         currentTask: rec.currentTask || prof.currentTask,
+        shiftHours: rec.shiftHours || prof.shiftHours || "10:00 AM – 07:00 PM",
         status: rec.status || prof.defaultStatus,
         clockInTime: rec.clockInTime !== undefined ? rec.clockInTime : prof.defaultClockIn,
         clockOutTime: rec.clockOutTime !== undefined ? rec.clockOutTime : (prof.defaultClockOut || null),
@@ -242,6 +253,7 @@ export class LiveAttendanceStore {
           technology: rec.technology || prof.technology,
           college: rec.college || prof.college,
           currentTask: rec.currentTask || prof.currentTask,
+          shiftHours: rec.shiftHours || prof.shiftHours || "10:00 AM – 07:00 PM",
           status: rec.status || prof.defaultStatus,
           clockInTime: rec.clockInTime !== undefined ? rec.clockInTime : prof.defaultClockIn,
           clockOutTime: rec.clockOutTime !== undefined ? rec.clockOutTime : (prof.defaultClockOut || null),
@@ -265,9 +277,36 @@ export class LiveAttendanceStore {
     const cleanEmail = email.toLowerCase().trim();
 
     const existing = records[cleanEmail] || {};
+    const nowTimeStr = new Date().toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+
+    const clockInVal =
+      updates.status === "NOT_CHECKED_IN"
+        ? null
+        : updates.clockInTime !== undefined
+        ? updates.clockInTime
+        : updates.status === "WORKING" && !existing.clockInTime
+        ? nowTimeStr
+        : existing.clockInTime;
+
+    const clockOutVal =
+      updates.status === "NOT_CHECKED_IN"
+        ? null
+        : updates.clockOutTime !== undefined
+        ? updates.clockOutTime
+        : updates.status === "COMPLETED" && !existing.clockOutTime
+        ? nowTimeStr
+        : existing.clockOutTime;
+
     const updated = {
       ...existing,
       ...updates,
+      clockInTime: clockInVal,
+      clockOutTime: clockOutVal,
+      workDate: new Date().toISOString().split("T")[0],
       lastHeartbeat: new Date().toISOString(),
     };
 
@@ -283,6 +322,7 @@ export class LiveAttendanceStore {
       studentName: cleanEmail.split("@")[0],
       studentEmail: cleanEmail,
       technology: "Information Technology",
+      shiftHours: "10:00 AM – 07:00 PM",
       status: updated.status || "NOT_CHECKED_IN",
       clockInTime: updated.clockInTime || null,
       clockOutTime: updated.clockOutTime || null,

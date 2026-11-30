@@ -97,12 +97,16 @@ export function WorkSessionWidget({ compact = false, className = "" }: WorkSessi
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-black uppercase tracking-wider text-slate-500">
                 Akash Technolabs Shift Tracker
               </span>
               <span className="text-slate-300">•</span>
               <span className="text-xs font-semibold text-slate-500">{todayDateFormatted}</span>
+              <span className="text-slate-300">•</span>
+              <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                Shift: 10:00 AM – 07:00 PM
+              </span>
             </div>
             <h3 className="text-lg font-black text-slate-900 tracking-tight mt-0.5 flex items-center gap-2">
               Daily Attendance Session

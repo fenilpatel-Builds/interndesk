@@ -44,10 +44,10 @@ export default function AdminAttendancePage() {
   const [students, setStudents] = useState<StudentLiveItem[]>([]);
   const [summary, setSummary] = useState<LiveSummary>({
     total: 7,
-    working: 4,
-    onBreak: 1,
-    completed: 1,
-    notCheckedIn: 1,
+    working: 0,
+    onBreak: 0,
+    completed: 0,
+    notCheckedIn: 7,
   });
 
   const [loading, setLoading] = useState(true);
@@ -140,13 +140,16 @@ export default function AdminAttendancePage() {
         {/* Header Strip with Live Signal Indicator */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="flex h-2.5 w-2.5 relative">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
               </span>
               <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-widest bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                 Real-Time Live Monitor
+              </span>
+              <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
+                Shift: 10:00 AM – 07:00 PM IST
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">

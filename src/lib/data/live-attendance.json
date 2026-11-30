@@ -1,70 +1,4 @@
 {
-  "huntking001@gmail.com": {
-    "status": "WORKING",
-    "clockInTime": "09:15 AM",
-    "clockOutTime": null,
-    "workedMinutes": 195,
-    "currentBreak": null,
-    "breakDurationMinutes": 10,
-    "location": "Akash Technolabs - AI Lab 1",
-    "currentTask": "PyTorch Deep Learning & Computer Vision Inference Pipeline",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
-  "huntking002@gmail.com": {
-    "status": "WORKING",
-    "clockInTime": "09:30 AM",
-    "clockOutTime": null,
-    "workedMinutes": 180,
-    "currentBreak": null,
-    "breakDurationMinutes": 15,
-    "location": "Akash Technolabs - Web Practicum",
-    "currentTask": "Next.js & Supabase Enterprise Letterhead Studio",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
-  "devpawar6820@gmail.com": {
-    "status": "WORKING",
-    "clockInTime": "09:45 AM",
-    "clockOutTime": null,
-    "workedMinutes": 165,
-    "currentBreak": null,
-    "breakDurationMinutes": 10,
-    "location": "Akash Technolabs - Cloud Lab",
-    "currentTask": "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
-  "hellyleuva.29@gmail.com": {
-    "status": "ON_BREAK",
-    "clockInTime": "10:00 AM",
-    "clockOutTime": null,
-    "workedMinutes": 135,
-    "currentBreak": "Lunch Break",
-    "breakDurationMinutes": 20,
-    "location": "Akash Technolabs - AI Lab 2",
-    "currentTask": "LLM Fine-Tuning & Model Evaluation Benchmark",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
-  "aryantivar84@gmail.com": {
-    "status": "WORKING",
-    "clockInTime": "10:15 AM",
-    "clockOutTime": null,
-    "workedMinutes": 120,
-    "currentBreak": null,
-    "breakDurationMinutes": 10,
-    "location": "Akash Technolabs - Database Wing",
-    "currentTask": "PostgreSQL Schema Migrations & RLS Policy Auditing",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
-  "mahek-bca2024@kaushalyaskilluniversity.ac.in": {
-    "status": "COMPLETED",
-    "clockInTime": "08:30 AM",
-    "clockOutTime": "04:30 PM",
-    "workedMinutes": 480,
-    "currentBreak": "Lunch Break",
-    "breakDurationMinutes": 45,
-    "location": "Ahmedabad Institute Campus",
-    "currentTask": "Python Data Pipelines & Kaggle Dataset Modeling",
-    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
-  },
   "huntarmy001@gmail.com": {
     "status": "NOT_CHECKED_IN",
     "clockInTime": null,
@@ -72,8 +6,81 @@
     "workedMinutes": 0,
     "currentBreak": null,
     "breakDurationMinutes": 0,
-    "location": "Akash Technolabs - Ahmedabad HQ",
-    "currentTask": "Awaiting Shift Punch-In (General Shift Window)",
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - AI Lab 1",
+    "currentTask": "PyTorch Deep Learning & Computer Vision Inference Pipeline",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "huntking001@gmail.com": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - AI Lab 1",
+    "currentTask": "Deep Learning Model Optimization & Vector Embeddings",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "huntking002@gmail.com": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - Web Practicum",
+    "currentTask": "Next.js & Supabase Enterprise Letterhead Studio",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "devpawar6820@gmail.com": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - Cloud Lab",
+    "currentTask": "Dockerizing Microservices & Configuring AWS CI/CD Pipeline",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "hellyleuva.29@gmail.com": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - AI Lab 2",
+    "currentTask": "LLM Fine-Tuning & Model Evaluation Benchmark",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "aryantivar84@gmail.com": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Akash Technolabs - Database Wing",
+    "currentTask": "PostgreSQL Schema Migrations & RLS Policy Auditing",
+    "lastHeartbeat": "2026-11-30T10:00:00.000Z"
+  },
+  "mahek-bca2024@kaushalyaskilluniversity.ac.in": {
+    "status": "NOT_CHECKED_IN",
+    "clockInTime": null,
+    "clockOutTime": null,
+    "workedMinutes": 0,
+    "currentBreak": null,
+    "breakDurationMinutes": 0,
+    "shiftHours": "10:00 AM – 07:00 PM",
+    "location": "Ahmedabad Institute Campus",
+    "currentTask": "Python Data Pipelines & Kaggle Dataset Modeling",
     "lastHeartbeat": "2026-11-30T10:00:00.000Z"
   }
 }

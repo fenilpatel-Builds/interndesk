@@ -184,7 +184,7 @@ function formatSpreadsheetDate(raw: any, fallback: string): string {
         const y = dateObj.y;
         return `${d}-${m}-${y}`;
       }
-    } catch {}
+    } catch { }
   }
   const str = String(raw).trim();
   if (!str) return fallback;
@@ -392,9 +392,9 @@ export function parseSingleWorksheet(worksheet: XLSX.WorkSheet): CandidateLetter
     const isGirl = isFemaleCandidate(cleanName, explicitSalutation);
     const salutation: "Mr." | "Ms." =
       explicitSalutation.toLowerCase().includes("ms") ||
-      explicitSalutation.toLowerCase().includes("female") ||
-      explicitSalutation.toLowerCase().includes("girl") ||
-      isGirl
+        explicitSalutation.toLowerCase().includes("female") ||
+        explicitSalutation.toLowerCase().includes("girl") ||
+        isGirl
         ? "Ms."
         : "Mr.";
 
