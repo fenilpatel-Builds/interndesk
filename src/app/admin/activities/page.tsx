@@ -29,6 +29,7 @@ import {
 import { INSTITUTE_CONFIG } from "@/lib/institute/config";
 import { InstituteActivity, ActivitySubmission, ActivityCategory } from "@/types/activity";
 import { formatDate } from "@/lib/utils";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 function AdminActivitiesContent() {
   const searchParams = useSearchParams();
@@ -267,6 +268,32 @@ function AdminActivitiesContent() {
     return true;
   });
 
+  // Pagination (5 items per page as requested)
+  const [activitiesPage, setActivitiesPage] = useState(1);
+  const [submissionsPage, setSubmissionsPage] = useState(1);
+  const activitiesPageSize = 5;
+  const submissionsPageSize = 5;
+
+  useEffect(() => {
+    setActivitiesPage(1);
+  }, [searchQuery, selectedDept, selectedStatus]);
+
+  useEffect(() => {
+    setSubmissionsPage(1);
+  }, [searchQuery, selectedStatus]);
+
+  const activitiesTotalPages = Math.ceil(filteredActivities.length / activitiesPageSize) || 1;
+  const paginatedActivities = filteredActivities.slice(
+    (activitiesPage - 1) * activitiesPageSize,
+    activitiesPage * activitiesPageSize
+  );
+
+  const submissionsTotalPages = Math.ceil(filteredSubmissions.length / submissionsPageSize) || 1;
+  const paginatedSubmissions = filteredSubmissions.slice(
+    (submissionsPage - 1) * submissionsPageSize,
+    submissionsPage * submissionsPageSize
+  );
+
   const pendingSubmissionsCount = submissions.filter(
     (s) => s.status === "SUBMITTED" || s.status === "UNDER_REVIEW"
   ).length;
@@ -443,7 +470,7 @@ function AdminActivitiesContent() {
                       </td>
                     </tr>
                   ) : (
-                    filteredActivities.map((act) => (
+                    paginatedActivities.map((act) => (
                       <tr key={act.id} className="hover:bg-slate-50/70 transition">
                         <td className="px-5 py-4">
                           <span className="font-bold text-slate-900 text-sm block">{act.title}</span>
@@ -475,6 +502,14 @@ function AdminActivitiesContent() {
                 </tbody>
               </table>
             </CardContent>
+            <PaginationBar
+              currentPage={activitiesPage}
+              totalPages={activitiesTotalPages}
+              totalItems={filteredActivities.length}
+              pageSize={activitiesPageSize}
+              onPageChange={setActivitiesPage}
+              itemLabel="activities"
+            />
           </Card>
         )}
 
@@ -515,7 +550,7 @@ function AdminActivitiesContent() {
                       </td>
                     </tr>
                   ) : (
-                    filteredSubmissions.map((sub) => (
+                    paginatedSubmissions.map((sub) => (
                       <tr key={sub.id} className="hover:bg-slate-50/70 transition">
                         <td className="px-5 py-4">
                           <span className="font-bold text-slate-900 text-sm block">{sub.studentName}</span>
@@ -577,6 +612,14 @@ function AdminActivitiesContent() {
                 </tbody>
               </table>
             </CardContent>
+            <PaginationBar
+              currentPage={submissionsPage}
+              totalPages={submissionsTotalPages}
+              totalItems={filteredSubmissions.length}
+              pageSize={submissionsPageSize}
+              onPageChange={setSubmissionsPage}
+              itemLabel="submissions"
+            />
           </Card>
         )}
       </main>

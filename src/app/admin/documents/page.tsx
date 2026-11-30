@@ -32,6 +32,7 @@ import {
   deriveTrackTechnology,
 } from "@/lib/documents/akash-pdf-generator";
 import { generateLetterContent, LetterTemplateKey } from "@/lib/documents/letter-templates";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 export default function AdminDocumentsPage() {
   const [documents, setDocuments] = useState<any[]>(() => {
@@ -434,6 +435,19 @@ export default function AdminDocumentsPage() {
     return matchesType && matchesSearch;
   });
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterType, searchQuery]);
+
+  const totalPages = Math.ceil(filteredDocs.length / pageSize) || 1;
+  const paginatedDocs = filteredDocs.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <AdminTopbar title="Official Documents & Certificates" />
@@ -606,7 +620,7 @@ export default function AdminDocumentsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredDocs.map((doc) => (
+                  paginatedDocs.map((doc) => (
                     <tr key={doc.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-6 py-3.5">
                         <div className="flex items-center gap-2.5">
@@ -732,6 +746,14 @@ export default function AdminDocumentsPage() {
               </tbody>
             </table>
           </CardContent>
+          <PaginationBar
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredDocs.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            itemLabel="documents"
+          />
         </Card>
       </main>
 

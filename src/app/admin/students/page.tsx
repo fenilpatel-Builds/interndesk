@@ -21,6 +21,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 interface StudentRecord {
   id: string;
@@ -130,6 +131,13 @@ export default function AdminStudentsPage() {
     }
   };
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filterTech, filterStatus]);
+
   const filtered = students.filter((s) => {
     const matchesSearch =
       s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -140,6 +148,12 @@ export default function AdminStudentsPage() {
     const matchesStatus = filterStatus === "ALL" || s.status === filterStatus;
     return matchesSearch && matchesTech && matchesStatus;
   });
+
+  const totalPages = Math.ceil(filtered.length / pageSize) || 1;
+  const paginatedStudents = filtered.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   const allFilteredSelected = filtered.length > 0 && filtered.every((s) => selectedIds.includes(s.id));
 
@@ -492,7 +506,7 @@ export default function AdminStudentsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((s) => {
+                  paginatedStudents.map((s) => {
                     const isChecked = selectedIds.includes(s.id);
                     return (
                       <tr
@@ -587,6 +601,14 @@ export default function AdminStudentsPage() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            itemLabel="students"
+          />
         </Card>
       </main>
 

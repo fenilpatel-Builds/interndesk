@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { TaskItem } from "@/lib/tasks/task-store";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 interface StudentOption {
   id: string;
@@ -177,6 +178,19 @@ export default function AdminTasksPage() {
     });
   }, [tasks, activeTab, statusFilter, search]);
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, statusFilter, search]);
+
+  const totalPages = Math.ceil(filteredTasks.length / pageSize) || 1;
+  const paginatedTasks = filteredTasks.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/50">
       <AdminTopbar title="Project Task Assignment & Group Tracker" />
@@ -279,7 +293,7 @@ export default function AdminTasksPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredTasks.map((t) => (
+                  {paginatedTasks.map((t) => (
                     <tr key={t.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-6 py-4">
                         <p className="font-bold text-slate-900 text-sm">{t.title}</p>
@@ -367,6 +381,16 @@ export default function AdminTasksPage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {filteredTasks.length > 0 && (
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filteredTasks.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                itemLabel="tasks"
+              />
             )}
           </CardContent>
         </Card>

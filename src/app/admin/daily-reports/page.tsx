@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Eye, CheckCircle2 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 interface DailyReportEntry {
   time: string;
@@ -54,6 +55,11 @@ export default function AdminDailyReportsPage() {
   const [selectedReport, setSelectedReport] = useState<DailyReportItem | null>(null);
   const [mentorComment, setMentorComment] = useState("");
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+  const totalPages = Math.ceil(reports.length / pageSize) || 1;
+  const paginatedReports = reports.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
   const handleReview = (status: "REVIEWED" | "NEEDS_REVISION") => {
     if (!selectedReport) return;
     setReports(
@@ -92,7 +98,7 @@ export default function AdminDailyReportsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {reports.map((rep) => (
+                {paginatedReports.map((rep) => (
                   <tr key={rep.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="px-6 py-4 font-bold text-slate-900">{rep.student}</td>
                     <td className="px-4 py-4 text-slate-600">{formatDate(rep.date)}</td>
@@ -119,6 +125,14 @@ export default function AdminDailyReportsPage() {
               </tbody>
             </table>
           </CardContent>
+          <PaginationBar
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={reports.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            itemLabel="reports"
+          />
         </Card>
       </main>
 

@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { formatDate } from "@/lib/utils";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 
 interface RegistrationItem {
   id: string;
@@ -142,6 +143,19 @@ export default function AdminRegistrationsPage() {
     return matchesStatus && matchesSearch;
   });
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, searchQuery]);
+
+  const totalPages = Math.ceil(filteredRegistrations.length / pageSize) || 1;
+  const paginatedRegistrations = filteredRegistrations.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <AdminTopbar title="Registration Applications" />
@@ -228,7 +242,7 @@ export default function AdminRegistrationsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredRegistrations.map((reg) => {
+                  {paginatedRegistrations.map((reg) => {
                     const student = reg.student_profiles;
                     const profile = student?.profiles;
                     return (
@@ -266,6 +280,16 @@ export default function AdminRegistrationsPage() {
                   })}
                 </tbody>
               </table>
+            )}
+            {filteredRegistrations.length > 0 && (
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filteredRegistrations.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                itemLabel="applications"
+              />
             )}
           </CardContent>
         </Card>
