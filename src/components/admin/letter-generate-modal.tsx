@@ -1082,52 +1082,32 @@ export function LetterGenerateModal({
   // Left Column Controls: Templates, Universities, Students, Tracks
   const renderLeftControls = () => (
     <div className="space-y-5">
-      {/* Card 1: Document Template & Category Selection */}
-              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#0F4C81]" />
-                    <span>Select Professional Document Template (8 Official Corporate Standards)</span>
-                  </div>
-                  <span className="text-[11px] font-mono text-blue-600">
-                    {LETTER_TEMPLATES.find((t) => t.key === templateKey)?.category}
-                  </span>
-                </div>
+      {/* Card 1: Document Template Selection Dropdown */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3 shadow-2xs">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#0F4C81]" />
+            <span>Select Professional Document Template</span>
+          </div>
+          <span className="text-[11px] font-mono text-blue-600 font-bold bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 rounded-md">
+            {LETTER_TEMPLATES.find((t) => t.key === templateKey)?.shortName || "Offer Letter"}
+          </span>
+        </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
-                  {LETTER_TEMPLATES.map((tmpl) => {
-                    const isSelected = templateKey === tmpl.key;
-                    return (
-                      <button
-                        key={tmpl.key}
-                        type="button"
-                        onClick={() => handleTemplateSelect(tmpl.key)}
-                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
-                          isSelected
-                            ? "border-[#0F4C81] bg-blue-50/80 ring-2 ring-[#0F4C81]/30 shadow-xs"
-                            : "border-slate-200 hover:border-blue-300 hover:bg-slate-50"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-base">{tmpl.icon}</span>
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
-                              isSelected
-                                ? "bg-[#0F4C81] text-white"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {tmpl.shortName}
-                          </span>
-                        </div>
-                        <p className="text-xs font-bold text-slate-800 leading-snug">
-                          {tmpl.label}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+        <div className="relative pt-1">
+          <select
+            value={templateKey}
+            onChange={(e) => handleTemplateSelect(e.target.value as LetterTemplateKey)}
+            className="w-full text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
+          >
+            {LETTER_TEMPLATES.map((tmpl, idx) => (
+              <option key={tmpl.key} value={tmpl.key}>
+                {tmpl.icon} {idx + 1}. {tmpl.label} ({tmpl.shortName})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
               {/* Card 2: University & Affiliation Presets (GTU, SOU, GU, Parul, etc.) */}
               <div className="bg-slate-50/90 rounded-2xl border border-slate-200/90 p-5 space-y-3">

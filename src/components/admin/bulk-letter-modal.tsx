@@ -950,107 +950,37 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     </div>
   );
 
-  // Left Column Controls (Matching Screenshot 2)
+  // Left Column Controls (Streamlined for Bulk Dispatch)
   const renderLeftControls = () => (
     <div className="space-y-5">
-      {/* Card 1: Document Template Selection (8 Corporate Standards) */}
+      {/* Card 1: Document Template Selection Dropdown */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3 shadow-2xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0F4C81]" />
-            <span>Select Professional Document Template (8 Official Corporate Standards)</span>
+            <span>Select Professional Document Template</span>
           </div>
-          <span className="text-[11px] font-mono text-blue-600 font-bold">
-            {LETTER_TEMPLATES.find((t) => t.key === templateKey)?.shortName || "OFFER"}
+          <span className="text-[11px] font-mono text-blue-600 font-bold bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 rounded-md">
+            {LETTER_TEMPLATES.find((t) => t.key === templateKey)?.shortName || "Offer Letter"}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
-          {LETTER_TEMPLATES.map((tmpl, idx) => {
-            const isSelected = templateKey === tmpl.key;
-            return (
-              <button
-                key={tmpl.key}
-                type="button"
-                onClick={() => handleTemplateSelect(tmpl.key)}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
-                  isSelected
-                    ? "border-[#0F4C81] bg-blue-50/80 ring-2 ring-[#0F4C81]/30 shadow-xs"
-                    : "border-slate-200 hover:border-blue-300 hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-base">{tmpl.icon}</span>
-                  <span
-                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
-                      isSelected ? "bg-[#0F4C81] text-white" : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {tmpl.shortName}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 font-bold block">{idx + 1}. {tmpl.label}</span>
-                </div>
-              </button>
-            );
-          })}
+        <div className="relative pt-1">
+          <select
+            value={templateKey}
+            onChange={(e) => handleTemplateSelect(e.target.value as LetterTemplateKey)}
+            className="w-full text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
+          >
+            {LETTER_TEMPLATES.map((tmpl, idx) => (
+              <option key={tmpl.key} value={tmpl.key}>
+                {tmpl.icon} {idx + 1}. {tmpl.label} ({tmpl.shortName})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {/* Card 2: University Academic Practicum Format & Affiliation */}
-      <div className="bg-slate-50/90 rounded-2xl border border-slate-200/90 p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-            <GraduationCap className="w-4 h-4 text-purple-600" />
-            <span>University Academic Practicum Format &amp; Affiliation</span>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium">
-            Auto-inserts university-specific curriculum standards
-          </span>
-        </div>
-
-        <div className="flex flex-wrap gap-2 pt-1">
-          {UNIVERSITY_PRESETS.map((uni) => {
-            const isSelected = universityId === uni.id;
-            return (
-              <button
-                key={uni.id}
-                type="button"
-                onClick={() => handleUniversitySelect(uni.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 ${
-                  isSelected
-                    ? "bg-purple-700 text-white shadow-xs ring-2 ring-purple-300"
-                    : "bg-white text-slate-700 border border-slate-200 hover:border-purple-300 hover:bg-purple-50/50"
-                }`}
-              >
-                <span>🏛️</span>
-                <span>{uni.name}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {universityId === "CUSTOM" && (
-          <div className="pt-2">
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Custom University / College Name
-            </label>
-            <input
-              type="text"
-              value={customUniversity}
-              onChange={(e) => {
-                setCustomUniversity(e.target.value);
-                setIsCustomEdited(false);
-              }}
-              placeholder="e.g. Ahmedabad Institute of Technology / Nirma University"
-              className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Card 3: Spreadsheet Roster Source & Active Candidate Stepper */}
+      {/* Card 2: Spreadsheet Roster Source & Active Candidate Stepper */}
       <div className="bg-white rounded-2xl border border-blue-200/90 p-5 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-blue-100 pb-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
@@ -1157,40 +1087,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             <span>Active Roster: <strong className="text-slate-800">{selectedFileName}</strong> ({candidates.length} records)</span>
           </p>
         )}
-      </div>
-
-      {/* Card 4: Predefined Track Quick Select */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-          <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-blue-600" />
-            Predefined Internship Domain &amp; Track Quick Select
-          </h3>
-          <span className="text-[11px] text-slate-400">Click to apply to active candidate</span>
-        </div>
-
-        <div className="flex flex-wrap gap-2 pt-1">
-          {PREDEFINED_TRACKS.map((trk) => {
-            const isSelected =
-              internshipPosition === trk.position ||
-              technology.toLowerCase() === trk.technology.toLowerCase();
-            return (
-              <button
-                key={trk.label}
-                type="button"
-                onClick={() => handleTrackSelect(trk)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 ${
-                  isSelected
-                    ? "bg-[#0F4C81] text-white shadow-xs ring-2 ring-blue-400"
-                    : "bg-slate-50 text-slate-700 border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60"
-                }`}
-              >
-                <span>{trk.icon}</span>
-                <span>{trk.label}</span>
-              </button>
-            );
-          })}
-        </div>
       </div>
     </div>
   );
