@@ -5,9 +5,13 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { signSessionToken } from "./session-token";
 import { MemberRole } from "@/types/multitenant";
-import { credentialsStore } from "./credentials-store";
+import {
+  credentialsStore,
+  syncCredentialMutationToSupabase,
+  syncCredentialsWithSupabase,
+} from "./credentials-store";
 import { multiTenantStore } from "@/lib/multitenant/store";
-import { otpStore } from "./otp-store";
+import { generateOtpCrossInstance, verifyOtpCrossInstance } from "./otp-store";
 import { sendOtpEmail } from "./email-service";
 import { ADMIN_EMAILS, isUserAdmin } from "./admin-whitelist";
 
@@ -34,8 +38,8 @@ export async function sendEmailOtp(email: string): Promise<AuthResponse> {
   }
 
   try {
-    // 1. Generate secure 6-digit OTP code in persistent store
-    const otpCode = otpStore.generate(cleanEmail);
+    // 1. Generate secure 6-digit OTP code in persistent store & sync cross-instance
+    const otpCode = await generateOtpCrossInstance(cleanEmail);
 
     // 2. Dispatch official Akash Technolabs branded email via Resend
     const emailRes = await sendOtpEmail(cleanEmail, otpCode);
@@ -104,8 +108,8 @@ export async function verifyEmailOtp(
   }
 
   try {
-    // 1. Check persistent OTP store
-    const otpResult = otpStore.verify(cleanEmail, cleanToken);
+    // 1. Check persistent OTP store (synced across serverless instances)
+    const otpResult = await verifyOtpCrossInstance(cleanEmail, cleanToken);
 
     if (!otpResult.valid) {
       return {
@@ -114,7 +118,8 @@ export async function verifyEmailOtp(
       };
     }
 
-    // 3. User authenticated! Resolve account in local credentials store
+    // 3. User authenticated! Sync remote accounts and ensure local profile without clobbering password
+    await syncCredentialsWithSupabase();
     const cookieStore = await cookies();
     let localAccount = credentialsStore.findByEmail(cleanEmail);
 
@@ -132,10 +137,9 @@ export async function verifyEmailOtp(
     }
 
     if (!localAccount || (providedFullName && localAccount.name !== providedFullName)) {
-      localAccount = credentialsStore.register({
+      localAccount = credentialsStore.ensureProfile({
         email: cleanEmail,
         name: effectiveName,
-        password: "Password@123",
         role,
         organizationId: "org-akash-01",
         organizationName: "Akash Technolabs",
@@ -241,6 +245,7 @@ export async function loginWithPassword(email: string, password: string): Promis
   }
 
   try {
+    await syncCredentialsWithSupabase();
     const cookieStore = await cookies();
 
     // 1. Check local persistent credentials store (Newly registered accounts: Institute, Company, Student, Admin)
@@ -249,7 +254,7 @@ export async function loginWithPassword(email: string, password: string): Promis
       const isAdmin = isUserAdmin(cleanEmail);
       if (isAdmin) {
         // Enforce 2-Factor OTP verification for Administrator access every time!
-        const otpCode = otpStore.generate(cleanEmail);
+        const otpCode = await generateOtpCrossInstance(cleanEmail);
         const emailRes = await sendOtpEmail(cleanEmail, otpCode);
         return {
           success: true,
@@ -347,11 +352,24 @@ export async function loginWithPassword(email: string, password: string): Promis
         const rawName = profile?.full_name || user.user_metadata?.full_name || cleanEmail.split("@")[0].replace(/[^a-zA-Z0-9]/g, " ");
         const formattedName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
 
+        // Cache verified Supabase Auth credentials locally & across serverless instances without overwriting Supabase password
+        const syncedLocal = credentialsStore.registerLocalFromExternalAuth({
+          email: cleanEmail,
+          password,
+          name: formattedName,
+          role: effectiveRole,
+          organizationId: "org-akash-01",
+          organizationName: "Akash Technolabs",
+          organizationType: "CORPORATE",
+        });
+        await syncCredentialMutationToSupabase("ACCOUNT_UPSERT", syncedLocal);
+
         const sessionToken = signSessionToken({
           id: user.id,
           name: formattedName,
           email: cleanEmail,
           role: effectiveRole,
+          organizationId: "org-akash-01",
         });
 
         cookieStore.set("interndesk_user", sessionToken, {
@@ -368,9 +386,23 @@ export async function loginWithPassword(email: string, password: string): Promis
           sameSite: "lax",
         });
 
+        cookieStore.set("interndesk_active_org", "org-akash-01", {
+          path: "/",
+          httpOnly: false,
+          maxAge: 60 * 60 * 24 * 7,
+          sameSite: "lax",
+        });
+
+        cookieStore.set("akash_active_org", "org-akash-01", {
+          path: "/",
+          httpOnly: false,
+          maxAge: 60 * 60 * 24 * 7,
+          sameSite: "lax",
+        });
+
         if (isAdmin) {
           // Enforce 2-Factor OTP verification for Administrator access every time!
-          const otpCode = otpStore.generate(cleanEmail);
+          const otpCode = await generateOtpCrossInstance(cleanEmail);
           const emailRes = await sendOtpEmail(cleanEmail, otpCode);
           return {
             success: true,
@@ -502,7 +534,7 @@ export async function registerAccountAction(params: {
     const isAdmin = isUserAdmin(cleanEmail);
     const resolvedRole: MemberRole = isAdmin ? "ORG_ADMIN" : "STUDENT";
 
-    // Save to server-side credentials store
+    // Save to server-side credentials store & persist across serverless instances
     const account = credentialsStore.register({
       email: cleanEmail,
       password: params.password,
@@ -512,6 +544,8 @@ export async function registerAccountAction(params: {
       organizationName: resolvedOrgName,
       organizationType: "CORPORATE",
     });
+
+    await syncCredentialMutationToSupabase("ACCOUNT_UPSERT", account);
 
     // Automatically set signed session cookies
     const cookieStore = await cookies();

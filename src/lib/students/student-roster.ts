@@ -184,12 +184,11 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
             phone: known?.phone || u.user_metadata?.phone || existing?.phone,
           });
 
-          // Sync into credentialsStore for local persistence if missing
+          // Ensure profile exists locally without overwriting existing passwords
           if (!credentialsStore.findByEmail(email)) {
             try {
-              credentialsStore.register({
+              credentialsStore.ensureProfile({
                 email: u.email!,
-                password: "SupabaseExternalAuth!2026",
                 name: fullName,
                 role: "STUDENT",
                 organizationId: "org-akash-01",

@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { createAdminClient } from "../supabase/admin";
+import { resolveDataFilePath } from "../data/storage-path";
 
 interface StoredOtp {
   code: string;
@@ -15,10 +17,10 @@ const MAX_ATTEMPTS = 5;
 // In-memory cache
 const memoryCache: Map<string, StoredOtp> = new Map();
 
-import { resolveDataFilePath } from "../data/storage-path";
+const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 // File persistence path for development hot-reloads and serverless runs
-const OTP_FILE = resolveDataFilePath("active-otps.json");
+const OTP_FILE = resolveDataFilePath(isTestEnv ? "active-otps.test.json" : "active-otps.json");
 
 function ensureDataDir(): void {
   try {
@@ -163,6 +165,25 @@ export class OtpStore {
     return null;
   }
 
+  public hydrateEntry(email: string, entry: StoredOtp): void {
+    const cleanEmail = email.toLowerCase().trim();
+    memoryCache.set(cleanEmail, entry);
+    const persisted = loadPersistedOtps();
+    persisted[cleanEmail] = entry;
+    persistOtps(persisted);
+  }
+
+  public getRawEntry(email: string): StoredOtp | null {
+    const cleanEmail = email.toLowerCase().trim();
+    let entry = memoryCache.get(cleanEmail) || null;
+    if (!entry) {
+      const persisted = loadPersistedOtps();
+      entry = persisted[cleanEmail] || null;
+      if (entry) memoryCache.set(cleanEmail, entry);
+    }
+    return entry;
+  }
+
   public clear(email: string): void {
     const cleanEmail = email.toLowerCase().trim();
     memoryCache.delete(cleanEmail);
@@ -177,3 +198,93 @@ export class OtpStore {
 }
 
 export const otpStore = new OtpStore();
+
+/**
+ * Generates an OTP and persists it to Supabase audit_logs so cross-instance serverless
+ * invocations can verify codes generated on another instance.
+ */
+export async function generateOtpCrossInstance(email: string): Promise<string> {
+  const cleanEmail = email.toLowerCase().trim();
+  const code = otpStore.generate(cleanEmail);
+  const entry = otpStore.getRawEntry(cleanEmail);
+
+  if (!isTestEnv && entry) {
+    try {
+      const adminClient = createAdminClient();
+      await adminClient.from("audit_logs").insert({
+        actor_role: "SYSTEM",
+        action: "OTP_ISSUE",
+        entity_type: "AUTH_OTP",
+        entity_id: cleanEmail,
+        new_status: "ACTIVE",
+        metadata: { entry },
+      });
+    } catch {
+      // Non-blocking fallback
+    }
+  }
+
+  return code;
+}
+
+/**
+ * Verifies an OTP by syncing the latest OTP state from Supabase audit_logs when available.
+ */
+export async function verifyOtpCrossInstance(
+  email: string,
+  inputCode: string
+): Promise<{ valid: boolean; error?: string }> {
+  const cleanEmail = email.toLowerCase().trim();
+  const cleanCode = inputCode.trim();
+
+  if (!isTestEnv) {
+    try {
+      const adminClient = createAdminClient();
+      const { data } = await adminClient
+        .from("audit_logs")
+        .select("action, created_at, metadata")
+        .eq("entity_type", "AUTH_OTP")
+        .eq("entity_id", cleanEmail)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      const latest = data?.[0];
+      if (latest) {
+        const local = otpStore.getRawEntry(cleanEmail);
+        const remoteCreatedAt = Date.parse(latest.created_at || "0") || 0;
+        const localCreatedAt = local?.createdAt || 0;
+
+        if (latest.action === "OTP_CONSUMED" && remoteCreatedAt >= localCreatedAt) {
+          otpStore.clear(cleanEmail);
+        } else if (latest.action === "OTP_ISSUE" && latest.metadata?.entry) {
+          const remoteEntry = latest.metadata.entry as StoredOtp;
+          if (!local || (remoteEntry.createdAt || remoteCreatedAt) > localCreatedAt) {
+            otpStore.hydrateEntry(cleanEmail, remoteEntry);
+          }
+        }
+      }
+    } catch {
+      // Non-blocking fallback to local memory/disk store
+    }
+  }
+
+  const result = otpStore.verify(cleanEmail, cleanCode);
+
+  if (result.valid && !isTestEnv) {
+    try {
+      const adminClient = createAdminClient();
+      await adminClient.from("audit_logs").insert({
+        actor_role: "SYSTEM",
+        action: "OTP_CONSUMED",
+        entity_type: "AUTH_OTP",
+        entity_id: cleanEmail,
+        new_status: "CONSUMED",
+        metadata: { consumedAt: Date.now() },
+      });
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  return result;
+}

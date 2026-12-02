@@ -47,13 +47,30 @@ export function Hero() {
     try {
       const result = await loginWithPassword(email.trim(), password);
       if (result.success) {
-        if (result.role === "SUPER_ADMIN" || result.role === "ADMIN" || result.role === "FACULTY") {
-          router.push("/admin/dashboard");
+        if (result.requiresOtp) {
+          setAuthMode("OTP");
+          setOtpSent(true);
+          setOtpSuccessMessage(
+            result.message || "Two-factor security OTP dispatched to your email."
+          );
+          return;
+        }
+        if (
+          result.role === "SUPER_ADMIN" ||
+          result.role === "ADMIN" ||
+          result.role === "ORG_ADMIN" ||
+          result.role === "FACULTY"
+        ) {
+          router.push(result.redirectTo || "/admin/dashboard");
         } else {
-          router.push("/student/dashboard");
+          router.push(result.redirectTo || "/student/dashboard");
         }
       } else {
-        setErrorMessage(result.error || "Authentication failed. Please verify credentials.");
+        setErrorMessage(
+          result.error ||
+            result.message ||
+            "Authentication failed. Please verify credentials."
+        );
       }
     } catch {
       setErrorMessage("An unexpected error occurred during sign-in.");
@@ -97,13 +114,18 @@ export function Hero() {
     try {
       const res = await verifyEmailOtp(email.trim().toLowerCase(), otpCode.trim());
       if (res.success) {
-        if (res.role === "SUPER_ADMIN" || res.role === "ADMIN" || res.role === "FACULTY") {
-          router.push("/admin/dashboard");
+        if (
+          res.role === "SUPER_ADMIN" ||
+          res.role === "ADMIN" ||
+          res.role === "ORG_ADMIN" ||
+          res.role === "FACULTY"
+        ) {
+          router.push(res.redirectTo || "/admin/dashboard");
         } else {
-          router.push("/student/dashboard");
+          router.push(res.redirectTo || "/student/dashboard");
         }
       } else {
-        setErrorMessage(res.error || "Invalid or expired OTP code.");
+        setErrorMessage(res.error || res.message || "Invalid or expired OTP code.");
       }
     } catch {
       setErrorMessage("An unexpected error occurred during verification.");
