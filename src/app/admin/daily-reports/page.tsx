@@ -56,7 +56,7 @@ export default function AdminDailyReportsPage() {
   const [mentorComment, setMentorComment] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
   const totalPages = Math.ceil(reports.length / pageSize) || 1;
   const paginatedReports = reports.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
@@ -131,6 +131,8 @@ export default function AdminDailyReportsPage() {
             totalItems={reports.length}
             pageSize={pageSize}
             onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[5, 10, 25, 50]}
             itemLabel="reports"
           />
         </Card>

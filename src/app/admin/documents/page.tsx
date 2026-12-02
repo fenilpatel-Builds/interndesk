@@ -564,7 +564,7 @@ export default function AdminDocumentsPage() {
   });
 
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -880,6 +880,8 @@ export default function AdminDocumentsPage() {
             totalItems={filteredDocs.length}
             pageSize={pageSize}
             onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[5, 10, 25, 50]}
             itemLabel="documents"
           />
         </Card>

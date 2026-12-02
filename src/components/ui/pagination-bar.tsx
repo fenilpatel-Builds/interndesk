@@ -27,7 +27,7 @@ export function PaginationBar({
   pageSize,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions,
+  pageSizeOptions = [5, 10, 25, 50],
   itemLabel = "entries",
   className = "",
 }: PaginationBarProps) {
@@ -90,10 +90,14 @@ export function PaginationBar({
 
         {onPageSizeChange && pageSizeOptions && pageSizeOptions.length > 1 && (
           <div className="flex items-center gap-1.5 ml-2">
-            <span className="text-[11px] text-slate-400 font-medium">Per page:</span>
+            <span className="text-[11px] text-slate-500 font-medium">Rows:</span>
             <select
+              aria-label="Rows per page"
               value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              onChange={(e) => {
+                onPageSizeChange(Number(e.target.value));
+                onPageChange(1);
+              }}
               className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
               {pageSizeOptions.map((opt) => (

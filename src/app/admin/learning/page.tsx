@@ -72,7 +72,7 @@ export default function AdminLearningPage() {
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   // Upload / Add Notes Modal State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -513,6 +513,9 @@ export default function AdminLearningPage() {
               totalItems={filteredMaterials.length}
               pageSize={pageSize}
               onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
+              itemLabel="materials"
             />
           </CardContent>
         </Card>

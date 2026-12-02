@@ -276,7 +276,7 @@ export default function AdminTasksPage() {
   }, [tasks, activeTab, statusFilter, search]);
 
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -541,6 +541,8 @@ export default function AdminTasksPage() {
                 totalItems={filteredTasks.length}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                pageSizeOptions={[5, 10, 25, 50]}
                 itemLabel="tasks"
               />
             )}

@@ -268,11 +268,11 @@ function AdminActivitiesContent() {
     return true;
   });
 
-  // Pagination (5 items per page as requested)
+  // Pagination (default 5 items per page, selectable 5/10/25/50)
   const [activitiesPage, setActivitiesPage] = useState(1);
   const [submissionsPage, setSubmissionsPage] = useState(1);
-  const activitiesPageSize = 5;
-  const submissionsPageSize = 5;
+  const [activitiesPageSize, setActivitiesPageSize] = useState(5);
+  const [submissionsPageSize, setSubmissionsPageSize] = useState(5);
 
   useEffect(() => {
     setActivitiesPage(1);
@@ -508,6 +508,8 @@ function AdminActivitiesContent() {
               totalItems={filteredActivities.length}
               pageSize={activitiesPageSize}
               onPageChange={setActivitiesPage}
+              onPageSizeChange={setActivitiesPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
               itemLabel="activities"
             />
           </Card>
@@ -618,6 +620,8 @@ function AdminActivitiesContent() {
               totalItems={filteredSubmissions.length}
               pageSize={submissionsPageSize}
               onPageChange={setSubmissionsPage}
+              onPageSizeChange={setSubmissionsPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
               itemLabel="submissions"
             />
           </Card>

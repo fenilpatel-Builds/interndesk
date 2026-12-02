@@ -144,7 +144,7 @@ export default function AdminRegistrationsPage() {
   });
 
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -288,6 +288,8 @@ export default function AdminRegistrationsPage() {
                 totalItems={filteredRegistrations.length}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                pageSizeOptions={[5, 10, 25, 50]}
                 itemLabel="applications"
               />
             )}
