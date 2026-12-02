@@ -47,9 +47,6 @@ export interface SmtpSenderOverride {
 export interface EmailProviderStatus {
   smtpConfigured: boolean;
   smtpUserMasked: string | null;
-  resendConfigured: boolean;
-  resendFrom: string;
-  resendIsSandbox: boolean;
   emailjsConfigured: boolean;
   canSendToExternalRecipients: boolean;
 }

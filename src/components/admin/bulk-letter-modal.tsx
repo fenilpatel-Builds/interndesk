@@ -3737,9 +3737,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               emailDispatchProgress.results.some(
                 (r) =>
                   r.status === "FAILED" &&
-                  (r.errorMessage?.includes("Sandbox") ||
-                    r.errorMessage?.includes("verify a domain") ||
-                    r.errorMessage?.includes("SMTP"))
+                  (r.errorMessage?.includes("SMTP") ||
+                    r.errorMessage?.includes("Connect Gmail"))
               ) && (
                 <SmtpSenderPanel
                   providerStatus={emailProviderStatus}

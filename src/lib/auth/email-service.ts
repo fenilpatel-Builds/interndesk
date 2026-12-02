@@ -1,6 +1,6 @@
 /**
  * Akash Technolabs Transactional Email Service
- * Powered by Resend REST API & SMTP
+ * Powered by Free Gmail / Custom SMTP (Nodemailer) with EmailJS fallback for OTPs & alerts
  */
 
 import {
@@ -17,38 +17,58 @@ function maskEmailAddress(email: string): string {
   return `${prefix}***@${domain}`;
 }
 
+function resolveSmtpConfig(smtpOverride?: SmtpSenderOverride) {
+  const overrideUser = smtpOverride?.user?.trim() || "";
+  const overridePass = smtpOverride?.pass?.trim() || "";
+  const useOverride = Boolean(overrideUser && overridePass);
+
+  const host =
+    (useOverride ? smtpOverride?.host?.trim() : process.env.SMTP_HOST?.trim()) ||
+    "smtp.gmail.com";
+  const port =
+    (useOverride && smtpOverride?.port
+      ? Number(smtpOverride.port)
+      : Number(process.env.SMTP_PORT)) || 465;
+  const user = useOverride ? overrideUser : process.env.SMTP_USER?.trim() || "";
+  const rawPass = useOverride ? overridePass : process.env.SMTP_PASS?.trim() || "";
+  const pass = host.toLowerCase().includes("gmail")
+    ? rawPass.replace(/\s+/g, "")
+    : rawPass;
+  const from = useOverride
+    ? `"${smtpOverride?.fromName?.trim() || "Akash Technolabs"}" <${user}>`
+    : process.env.SMTP_FROM?.trim() || `"Akash Technolabs" <${user}>`;
+
+  return user && pass ? { host, port, user, pass, from } : null;
+}
+
+async function createSmtpTransporter(cfg: NonNullable<ReturnType<typeof resolveSmtpConfig>>) {
+  const nodemailer = await import("nodemailer");
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.port === 465,
+    auth: { user: cfg.user, pass: cfg.pass },
+  });
+}
+
 export function getEmailProviderStatus(): EmailProviderStatus {
-  const smtpUser = process.env.SMTP_USER?.trim() || "";
-  const smtpPass = process.env.SMTP_PASS?.trim() || "";
-  const smtpConfigured = Boolean(smtpUser && smtpPass);
-
-  const resendKey = process.env.RESEND_API_KEY?.trim() || "";
-  const resendConfigured = Boolean(resendKey);
-  const resendFrom =
-    process.env.EMAIL_FROM?.trim() || "Akash Technolabs <onboarding@resend.dev>";
-  const resendIsSandbox =
-    resendConfigured && resendFrom.toLowerCase().includes("onboarding@resend.dev");
-
+  const smtpCfg = resolveSmtpConfig();
   const emailjsConfigured = Boolean(
     process.env.EMAILJS_SERVICE_ID?.trim() && process.env.EMAILJS_PUBLIC_KEY?.trim()
   );
 
   return {
-    smtpConfigured,
-    smtpUserMasked: smtpUser ? maskEmailAddress(smtpUser) : null,
-    resendConfigured,
-    resendFrom,
-    resendIsSandbox,
+    smtpConfigured: Boolean(smtpCfg),
+    smtpUserMasked: smtpCfg ? maskEmailAddress(smtpCfg.user) : null,
     emailjsConfigured,
-    canSendToExternalRecipients:
-      smtpConfigured || (resendConfigured && !resendIsSandbox),
+    canSendToExternalRecipients: Boolean(smtpCfg),
   };
 }
 
 export interface SendOtpResult {
   success: boolean;
   error?: string;
-  provider?: "RESEND" | "EMAILJS" | "SMTP" | "SIMULATION";
+  provider?: "SMTP" | "EMAILJS" | "SIMULATION";
   forwardedTo?: string;
 }
 
@@ -115,7 +135,29 @@ export async function sendOtpEmail(email: string, otpCode: string): Promise<Send
   `;
 
   // =========================================================================
-  // 1. EMAILJS (Direct Gmail OAuth delivery to ANY recipient worldwide)
+  // 1. SMTP / Nodemailer (Free Gmail / Custom SMTP — delivers worldwide)
+  // =========================================================================
+  const smtpCfg = resolveSmtpConfig();
+  if (smtpCfg) {
+    try {
+      const transporter = await createSmtpTransporter(smtpCfg);
+      await transporter.sendMail({
+        from: smtpCfg.from,
+        to: cleanEmail,
+        subject: `[Akash Technolabs] Your Verification Code: ${otpCode}`,
+        html: emailHtml,
+      });
+
+      console.log(`[SMTP Success]: Akash Technolabs OTP code delivered directly to ${cleanEmail}`);
+      return { success: true, provider: "SMTP" };
+    } catch (smtpErr: unknown) {
+      const msg = smtpErr instanceof Error ? smtpErr.message : "SMTP sending failed";
+      console.warn("[SMTP Warning, falling back to EmailJS]:", msg);
+    }
+  }
+
+  // =========================================================================
+  // 2. EMAILJS Fallback (when SMTP is unavailable)
   // =========================================================================
   const emailjsServiceId = process.env.EMAILJS_SERVICE_ID;
   const emailjsTemplateId = process.env.EMAILJS_TEMPLATE_ID;
@@ -170,114 +212,14 @@ export async function sendOtpEmail(email: string, otpCode: string): Promise<Send
     }
   }
 
-  // =========================================================================
-  // 2. SMTP / Nodemailer (Delivers to ANY email worldwide)
-  // =========================================================================
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
-  if (smtpUser && smtpPass) {
-    try {
-      const nodemailer = await import("nodemailer");
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || "smtp.gmail.com",
-        port: Number(process.env.SMTP_PORT) || 465,
-        secure: Number(process.env.SMTP_PORT) === 465 || !process.env.SMTP_PORT,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-      });
-
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`,
-        to: cleanEmail,
-        subject: `[Akash Technolabs] Your Verification Code: ${otpCode}`,
-        html: emailHtml,
-      });
-
-      console.log(`[SMTP Success]: Akash Technolabs OTP code delivered directly to ${cleanEmail}`);
-      return { success: true, provider: "SMTP" };
-    } catch (smtpErr: unknown) {
-      const msg = smtpErr instanceof Error ? smtpErr.message : "SMTP sending failed";
-      console.warn("[SMTP Warning, falling back to Resend]:", msg);
-    }
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[Akash Technolabs Dev OTP Helper] Target: ${cleanEmail} | OTP: ${otpCode}`);
   }
 
-  // =========================================================================
-  // 3. RESEND REST API
-  // =========================================================================
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.EMAIL_FROM || "Akash Technolabs <onboarding@resend.dev>";
-
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${resendApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: resendFrom,
-        to: [cleanEmail],
-        subject: `[Akash Technolabs] Your Verification Code: ${otpCode}`,
-        html: emailHtml,
-      }),
-    });
-
-    if (response.ok) {
-      console.log(`[Resend Success]: Akash Technolabs OTP code delivered directly to ${cleanEmail}`);
-      return { success: true, provider: "RESEND" };
-    }
-
-    const errData = await response.json().catch(() => ({}));
-    const errorMessage = typeof errData.message === "string" ? errData.message : "";
-    console.warn("[Resend Warning]:", errorMessage);
-
-    // If Resend free tier restricts to verified owner email (huntking002@gmail.com)
-    const isSandboxRestriction =
-      response.status === 403 ||
-      errorMessage.toLowerCase().includes("testing emails to your own email address") ||
-      errorMessage.toLowerCase().includes("huntking002@gmail.com") ||
-      errorMessage.toLowerCase().includes("verify a domain");
-
-    if (process.env.NODE_ENV !== "production") {
-      console.info(`[Akash Technolabs Dev OTP Helper] Target: ${cleanEmail} | OTP: ${otpCode}`);
-    }
-
-    if (isSandboxRestriction) {
-      const sandboxOwner = "huntking002@gmail.com";
-      const fallbackResponse = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: resendFrom,
-          to: [sandboxOwner],
-          subject: `[Akash Technolabs] Your Verification Code: ${otpCode} (for ${cleanEmail})`,
-          html: emailHtml,
-        }),
-      });
-
-      if (fallbackResponse.ok) {
-        console.log(`[Resend Sandbox Delivery]: Delivered to verified account inbox (${sandboxOwner}) for ${cleanEmail}`);
-        return { success: true, provider: "RESEND", forwardedTo: sandboxOwner };
-      }
-    }
-
-    return {
-      success: false,
-      error: errorMessage || "Email delivery failed via Resend.",
-    };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Resend transmission error";
-    console.error("[Resend Network Error]:", message);
-    return {
-      success: false,
-      error: message,
-    };
-  }
+  return {
+    success: false,
+    error: "OTP email delivery failed. Configure Gmail SMTP credentials (SMTP_USER & SMTP_PASS).",
+  };
 }
 
 /**
@@ -291,8 +233,6 @@ export async function sendTransactionalEmail(options: {
   actionButton?: { text: string; url: string };
 }): Promise<SendOtpResult> {
   const cleanEmail = options.to.toLowerCase().trim();
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.EMAIL_FROM || "Akash Technolabs <onboarding@resend.dev>";
 
   const fullHtml = `
     <!DOCTYPE html>
@@ -339,6 +279,22 @@ export async function sendTransactionalEmail(options: {
   `;
 
   try {
+    const smtpCfg = resolveSmtpConfig();
+    if (smtpCfg) {
+      try {
+        const transporter = await createSmtpTransporter(smtpCfg);
+        await transporter.sendMail({
+          from: smtpCfg.from,
+          to: cleanEmail,
+          subject: options.subject,
+          html: fullHtml,
+        });
+        return { success: true, provider: "SMTP" };
+      } catch {
+        // Fall back to EmailJS
+      }
+    }
+
     const emailjsServiceId = process.env.EMAILJS_SERVICE_ID;
     const emailjsTemplateId = process.env.EMAILJS_TEMPLATE_ID;
     const emailjsPublicKey = process.env.EMAILJS_PUBLIC_KEY;
@@ -371,48 +327,8 @@ export async function sendTransactionalEmail(options: {
           return { success: true, provider: "EMAILJS" };
         }
       } catch {
-        // Fall back to SMTP or Resend
+        // Non-blocking fallback
       }
-    }
-
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
-    if (smtpUser && smtpPass) {
-      try {
-        const nodemailer = await import("nodemailer");
-        const transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST || "smtp.gmail.com",
-          port: Number(process.env.SMTP_PORT) || 465,
-          secure: Number(process.env.SMTP_PORT) === 465 || !process.env.SMTP_PORT,
-          auth: { user: smtpUser, pass: smtpPass },
-        });
-        await transporter.sendMail({
-          from: process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`,
-          to: cleanEmail,
-          subject: options.subject,
-          html: fullHtml,
-        });
-        return { success: true, provider: "SMTP" };
-      } catch {
-        // Fall back to Resend
-      }
-    }
-
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${resendApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: resendFrom,
-        to: [cleanEmail],
-        subject: options.subject,
-        html: fullHtml,
-      }),
-    });
-    if (res.ok) {
-      return { success: true, provider: "RESEND" };
     }
   } catch {
     // Non-blocking fallback
@@ -694,42 +610,13 @@ export async function sendOfficialLetterEmail(
     }
   }
 
-  const errors: string[] = [];
-
-  // 1. Try SMTP (Nodemailer) with attachments (supports admin override or Vercel env SMTP)
-  const overrideUser = options.smtpOverride?.user?.trim() || "";
-  const overridePass = options.smtpOverride?.pass?.trim() || "";
-  const useOverride = Boolean(overrideUser && overridePass);
-
-  const smtpHost =
-    (useOverride ? options.smtpOverride?.host?.trim() : process.env.SMTP_HOST?.trim()) ||
-    "smtp.gmail.com";
-  const smtpPort =
-    (useOverride && options.smtpOverride?.port
-      ? Number(options.smtpOverride.port)
-      : Number(process.env.SMTP_PORT)) || 465;
-  const smtpUser = useOverride ? overrideUser : process.env.SMTP_USER?.trim() || "";
-  const rawSmtpPass = useOverride ? overridePass : process.env.SMTP_PASS?.trim() || "";
-  const smtpPass =
-    smtpHost.toLowerCase().includes("gmail")
-      ? rawSmtpPass.replace(/\s+/g, "")
-      : rawSmtpPass;
-  const smtpFrom = useOverride
-    ? `"${options.smtpOverride?.fromName?.trim() || "Akash Technolabs"}" <${smtpUser}>`
-    : process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`;
-
-  if (smtpUser && smtpPass) {
+  // Dispatch via Free Gmail / Custom SMTP (Nodemailer) with PDF + uploaded attachments
+  const smtpCfg = resolveSmtpConfig(options.smtpOverride);
+  if (smtpCfg) {
     try {
-      const nodemailer = await import("nodemailer");
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: { user: smtpUser, pass: smtpPass },
-      });
-
+      const transporter = await createSmtpTransporter(smtpCfg);
       const info = await transporter.sendMail({
-        from: smtpFrom,
+        from: smtpCfg.from,
         to: cleanEmail,
         subject: options.subject,
         html: emailHtml,
@@ -751,73 +638,20 @@ export async function sendOfficialLetterEmail(
       };
     } catch (smtpErr: unknown) {
       const msg = smtpErr instanceof Error ? smtpErr.message : "SMTP delivery failed";
-      errors.push(`SMTP: ${msg}`);
-    }
-  }
-
-  // 2. Try Resend REST API with attachments
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.EMAIL_FROM || "Akash Technolabs <onboarding@resend.dev>";
-  if (resendApiKey) {
-    try {
-      const payload: Record<string, unknown> = {
-        from: resendFrom,
-        to: [cleanEmail],
-        subject: options.subject,
-        html: emailHtml,
+      return {
+        success: false,
+        status: "FAILED",
+        provider: "SMTP",
+        error: `SMTP (${smtpCfg.user}): ${msg}`,
       };
-      if (combinedAttachments.length > 0) {
-        payload.attachments = combinedAttachments.map((att) => ({
-          filename: att.filename,
-          content: att.base64Content,
-        }));
-      }
-
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const resData = await response.json().catch(() => ({}));
-      if (response.ok) {
-        return {
-          success: true,
-          status: "DELIVERED",
-          provider: "RESEND",
-          messageId: typeof resData?.id === "string" ? resData.id : undefined,
-        };
-      }
-
-      const errMsg =
-        typeof resData?.message === "string" && resData.message
-          ? resData.message
-          : `Resend HTTP ${response.status}`;
-      const isSandboxRestriction =
-        errMsg.toLowerCase().includes("testing emails to your own email address") ||
-        errMsg.toLowerCase().includes("verify a domain");
-      if (isSandboxRestriction && !smtpUser) {
-        errors.push(
-          `Resend Sandbox blocked external recipient (${cleanEmail}). Open "Sender Email Setup (Gmail SMTP)" in the modal and enter a Gmail + 16-char App Password, or verify your domain at resend.com/domains.`
-        );
-      } else {
-        errors.push(`Resend: ${errMsg}`);
-      }
-    } catch (resendErr: unknown) {
-      const msg = resendErr instanceof Error ? resendErr.message : "Resend network error";
-      errors.push(`Resend: ${msg}`);
     }
   }
 
   return {
     success: false,
     status: "FAILED",
-    provider: resendApiKey ? "RESEND" : smtpUser ? "SMTP" : "NONE",
+    provider: "NONE",
     error:
-      errors.join(" | ") ||
-      "No email provider configured (configure SMTP credentials or verified RESEND_API_KEY).",
+      'SMTP sender not configured on server. Click "Connect Gmail SMTP" in the modal or set SMTP_USER & SMTP_PASS in Vercel Environment Variables.',
   };
 }

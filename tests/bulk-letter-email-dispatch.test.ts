@@ -30,14 +30,14 @@ vi.mock("../src/lib/auth/email-service", async () => {
         return {
           success: false,
           status: "FAILED" as const,
-          provider: "RESEND" as const,
+          provider: "SMTP" as const,
           error: "Mailbox unavailable / bounced recipient.",
         };
       }
       return {
         success: true,
         status: "DELIVERED" as const,
-        provider: "RESEND" as const,
+        provider: "SMTP" as const,
         messageId: `msg_${opts.to}`,
       };
     }),
@@ -233,7 +233,7 @@ describe("Bulk Letter Email Dispatch & Delivery History", () => {
 
     const status = realService.getEmailProviderStatus();
     expect(typeof status.smtpConfigured).toBe("boolean");
-    expect(typeof status.resendConfigured).toBe("boolean");
+    expect(typeof status.emailjsConfigured).toBe("boolean");
     expect(typeof status.canSendToExternalRecipients).toBe("boolean");
 
     const historyBefore = await getBulkEmailDispatchHistory();

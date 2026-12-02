@@ -104,9 +104,7 @@ export function SmtpSenderPanel({
           <div className="flex items-center gap-2 text-emerald-800 font-semibold">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span>
-              {providerStatus.smtpConfigured
-                ? `Server SMTP Active (${providerStatus.smtpUserMasked}) — External student emails ready.`
-                : `Verified Resend Domain Active (${providerStatus.resendFrom}) — External emails ready.`}
+              {`Free Gmail / SMTP Active (${providerStatus.smtpUserMasked}) — External student emails ready.`}
             </span>
           </div>
           <button
@@ -128,12 +126,10 @@ export function SmtpSenderPanel({
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-bold text-amber-900">
-                  {providerStatus?.resendIsSandbox
-                    ? "Resend Sandbox Active (onboarding@resend.dev) — External Recipients Will Be Blocked"
-                    : "Server SMTP Not Configured Yet"}
+                  Server Gmail / SMTP Not Connected Yet
                 </p>
                 <p className="text-amber-800 leading-snug">
-                  To email PDFs to any student address right now without verifying a domain on Resend, connect a Gmail account + 16-char Google App Password below (or set{" "}
+                  To email official PDFs to any student address for free (up to 500/day), connect a Gmail account + 16-char Google App Password below (or set{" "}
                   <code className="bg-amber-100 px-1 rounded font-mono">SMTP_USER</code> &amp;{" "}
                   <code className="bg-amber-100 px-1 rounded font-mono">SMTP_PASS</code> in Vercel).
                 </p>
