@@ -1207,11 +1207,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             />
           </div>
 
-          {/* Reference / Doc Number (if set in Excel) & Right-aligned Date */}
-          <div className="flex items-center justify-between text-xs sm:text-sm font-medium text-slate-900 px-1 pt-1 pb-4">
-            <span className="text-xs font-semibold text-slate-700">
-              {documentNumber?.trim() ? `Ref No : ${documentNumber.trim()}` : ""}
-            </span>
+          {/* Right-aligned Date */}
+          <div className="text-right text-xs sm:text-sm font-medium text-slate-900 pr-1 pt-1 pb-4">
             <span>Date :{letterDate}</span>
           </div>
 
