@@ -5,7 +5,11 @@ import {
   dispatchBulkLetterEmails,
   getBulkEmailDispatchHistory,
 } from "../src/lib/documents/bulk-email-dispatcher";
-import { isValidEmailAddress } from "../src/lib/documents/attachment-helpers";
+import {
+  isValidEmailAddress,
+  isPlaceholderEmailDomain,
+  isDeliverableEmailAddress,
+} from "../src/lib/documents/attachment-helpers";
 
 vi.mock("../src/lib/auth/email-service", async () => {
   const actual = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
@@ -205,7 +209,75 @@ describe("Bulk Letter Email Dispatch & Delivery History", () => {
     });
 
     expect(isValidEmailAddress("dev.pawar@example.com")).toBe(true);
+    expect(isPlaceholderEmailDomain("dev.pawar@example.com")).toBe(true);
+    expect(isDeliverableEmailAddress("dev.pawar@example.com")).toBe(false);
+    expect(isDeliverableEmailAddress("dev.pawar@akashtechnolabs.com")).toBe(true);
     expect(isValidEmailAddress("bad-email")).toBe(false);
     expect(isValidEmailAddress("")).toBe(false);
+  });
+
+  it("blocks @example.com placeholder recipients upfront and forwards smtpOverride when provided", async () => {
+    const realService = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
+      "../src/lib/auth/email-service"
+    );
+    const placeholder = await realService.sendOfficialLetterEmail({
+      to: "aarav.mehta@example.com",
+      candidateName: "Aarav Mehta",
+      subject: "Offer Letter",
+      customMessage: "Hello",
+      documentTitle: "INTERNSHIP OFFER LETTER",
+    });
+    expect(placeholder.success).toBe(false);
+    expect(placeholder.status).toBe("INVALID_EMAIL");
+    expect(placeholder.error).toContain("Placeholder domain");
+
+    const status = realService.getEmailProviderStatus();
+    expect(typeof status.smtpConfigured).toBe("boolean");
+    expect(typeof status.resendConfigured).toBe("boolean");
+    expect(typeof status.canSendToExternalRecipients).toBe("boolean");
+
+    const historyBefore = await getBulkEmailDispatchHistory();
+    expect(historyBefore.providerStatus).toBeDefined();
+
+    await dispatchBulkLetterEmails({
+      adminEmail: "admin@akashtechnolabs.com",
+      candidates: [
+        {
+          id: "smtp_1",
+          studentName: "Fenil Patel",
+          salutation: "Mr.",
+          recipientEmail: "fenil.patel@akashtechnolabs.com",
+          internshipPosition: "AI/ML Intern",
+          technology: "AI/ML",
+          commencementDate: "01-06-2026",
+          continueUntilDate: "30-11-2026",
+        },
+      ],
+      options: {
+        templateKey: "INTERNSHIP_OFFER",
+        letterDate: "02-12-2026",
+        saveToRegistry: false,
+      },
+      emailOptions: {
+        subjectTemplate: "Offer Letter",
+        messageTemplate: "Attached.",
+        smtpOverride: {
+          host: "smtp.gmail.com",
+          port: 465,
+          user: "sender@gmail.com",
+          pass: "abcd efgh ijkl mnop",
+          fromName: "Akash Technolabs",
+        },
+      },
+    });
+
+    const callArg = vi.mocked(sendOfficialLetterEmail).mock.calls[0][0];
+    expect(callArg.smtpOverride).toEqual({
+      host: "smtp.gmail.com",
+      port: 465,
+      user: "sender@gmail.com",
+      pass: "abcd efgh ijkl mnop",
+      fromName: "Akash Technolabs",
+    });
   });
 });

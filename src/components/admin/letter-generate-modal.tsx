@@ -42,10 +42,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { CandidateLetterRow } from "@/lib/documents/bulk-letter-engine";
 import {
+  EmailProviderStatus,
+  SmtpSenderOverride,
   UploadedAttachmentInfo,
   readFileBase64ForEmail,
   isValidEmailAddress,
+  isPlaceholderEmailDomain,
 } from "@/lib/documents/attachment-helpers";
+import { SmtpSenderPanel } from "./smtp-sender-panel";
 import {
   downloadAkashOfferLetterPdf,
   isFemaleCandidate,
@@ -359,6 +363,8 @@ export function LetterGenerateModal({
   const [attachUploadedFileToEmail, setAttachUploadedFileToEmail] = useState<boolean>(true);
   const [includeLetterBodyInEmail, setIncludeLetterBodyInEmail] = useState<boolean>(false);
   const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
+  const [emailProviderStatus, setEmailProviderStatus] = useState<EmailProviderStatus | null>(null);
+  const [smtpOverride, setSmtpOverride] = useState<SmtpSenderOverride | null>(null);
   const [emailStatusBanner, setEmailStatusBanner] = useState<{
     type: "success" | "error";
     text: string;
@@ -423,7 +429,7 @@ export function LetterGenerateModal({
     isEditMode,
   ]);
 
-  // Load registered students
+  // Load registered students and email provider readiness
   useEffect(() => {
     if (isOpen) {
       fetch("/api/admin/students", { cache: "no-store" })
@@ -431,6 +437,15 @@ export function LetterGenerateModal({
         .then((data) => {
           if (Array.isArray(data.students)) {
             setStudents(data.students);
+          }
+        })
+        .catch(() => {});
+
+      fetch("/api/admin/documents/send-email", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : Promise.reject()))
+        .then((data) => {
+          if (data?.providerStatus) {
+            setEmailProviderStatus(data.providerStatus);
           }
         })
         .catch(() => {});
@@ -821,6 +836,7 @@ export function LetterGenerateModal({
                     },
                   ]
                 : undefined,
+            smtpOverride: smtpOverride || undefined,
           },
         }),
       });
@@ -1959,6 +1975,14 @@ export function LetterGenerateModal({
                         : "Enter Recipient Email"}
                     </span>
                   </div>
+
+                  <SmtpSenderPanel
+                    providerStatus={emailProviderStatus}
+                    smtpOverride={smtpOverride}
+                    onSmtpOverrideChange={setSmtpOverride}
+                    placeholderCount={isPlaceholderEmailDomain(recipientEmail) ? 1 : 0}
+                    compact
+                  />
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>

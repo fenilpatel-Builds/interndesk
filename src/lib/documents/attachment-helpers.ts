@@ -36,7 +36,43 @@ export function readFileBase64ForEmail(
   });
 }
 
+export interface SmtpSenderOverride {
+  host?: string;
+  port?: number;
+  user: string;
+  pass: string;
+  fromName?: string;
+}
+
+export interface EmailProviderStatus {
+  smtpConfigured: boolean;
+  smtpUserMasked: string | null;
+  resendConfigured: boolean;
+  resendFrom: string;
+  resendIsSandbox: boolean;
+  emailjsConfigured: boolean;
+  canSendToExternalRecipients: boolean;
+}
+
+const PLACEHOLDER_DOMAINS = new Set([
+  "example.com",
+  "example.org",
+  "example.net",
+  "example.edu",
+  "test.com",
+]);
+
 export function isValidEmailAddress(email?: string | null): boolean {
   if (!email) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+export function isPlaceholderEmailDomain(email?: string | null): boolean {
+  if (!email || !isValidEmailAddress(email)) return false;
+  const domain = email.trim().toLowerCase().split("@")[1] || "";
+  return PLACEHOLDER_DOMAINS.has(domain);
+}
+
+export function isDeliverableEmailAddress(email?: string | null): boolean {
+  return isValidEmailAddress(email) && !isPlaceholderEmailDomain(email);
 }

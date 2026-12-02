@@ -1,4 +1,8 @@
-import { sendOfficialLetterEmail } from "../auth/email-service";
+import {
+  getEmailProviderStatus,
+  sendOfficialLetterEmail,
+} from "../auth/email-service";
+import { SmtpSenderOverride } from "./attachment-helpers";
 import { generateAkashOfferLetterPdf } from "./akash-pdf-generator";
 import {
   CandidateLetterRow,
@@ -29,6 +33,7 @@ export interface BulkEmailOptions {
     base64Content: string;
     contentType?: string;
   }>;
+  smtpOverride?: SmtpSenderOverride;
 }
 
 export interface BulkEmailDispatchSummary {
@@ -47,10 +52,12 @@ export interface BulkEmailDispatchSummary {
 export async function getBulkEmailDispatchHistory() {
   const history = await syncEmailHistoryWithSupabase();
   const stats = emailDeliveryStore.getStats();
+  const providerStatus = getEmailProviderStatus();
   return {
     success: true,
     stats,
     history,
+    providerStatus,
   };
 }
 
@@ -216,6 +223,7 @@ export async function dispatchBulkLetterEmails(params: {
       letterBodyText: includeLetterBodyInEmail ? resolvedBodyText : undefined,
       pdfAttachment,
       extraAttachments: extraAttachments.length > 0 ? extraAttachments : undefined,
+      smtpOverride: emailOptions?.smtpOverride,
     });
 
     const attachedNames: string[] = [];

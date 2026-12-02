@@ -1,7 +1,49 @@
 /**
  * Akash Technolabs Transactional Email Service
- * Powered by Resend REST API
+ * Powered by Resend REST API & SMTP
  */
+
+import {
+  EmailProviderStatus,
+  SmtpSenderOverride,
+  isPlaceholderEmailDomain,
+} from "../documents/attachment-helpers";
+
+function maskEmailAddress(email: string): string {
+  const clean = email.trim();
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "***";
+  const prefix = local.slice(0, 2);
+  return `${prefix}***@${domain}`;
+}
+
+export function getEmailProviderStatus(): EmailProviderStatus {
+  const smtpUser = process.env.SMTP_USER?.trim() || "";
+  const smtpPass = process.env.SMTP_PASS?.trim() || "";
+  const smtpConfigured = Boolean(smtpUser && smtpPass);
+
+  const resendKey = process.env.RESEND_API_KEY?.trim() || "";
+  const resendConfigured = Boolean(resendKey);
+  const resendFrom =
+    process.env.EMAIL_FROM?.trim() || "Akash Technolabs <onboarding@resend.dev>";
+  const resendIsSandbox =
+    resendConfigured && resendFrom.toLowerCase().includes("onboarding@resend.dev");
+
+  const emailjsConfigured = Boolean(
+    process.env.EMAILJS_SERVICE_ID?.trim() && process.env.EMAILJS_PUBLIC_KEY?.trim()
+  );
+
+  return {
+    smtpConfigured,
+    smtpUserMasked: smtpUser ? maskEmailAddress(smtpUser) : null,
+    resendConfigured,
+    resendFrom,
+    resendIsSandbox,
+    emailjsConfigured,
+    canSendToExternalRecipients:
+      smtpConfigured || (resendConfigured && !resendIsSandbox),
+  };
+}
 
 export interface SendOtpResult {
   success: boolean;
@@ -496,6 +538,7 @@ export interface OfficialLetterEmailOptions {
     base64Content: string;
     contentType?: string;
   }>;
+  smtpOverride?: SmtpSenderOverride;
 }
 
 export interface OfficialLetterEmailResult {
@@ -540,6 +583,15 @@ export async function sendOfficialLetterEmail(
       status: "INVALID_EMAIL",
       provider: "NONE",
       error: `Invalid recipient email format: "${options.to}".`,
+    };
+  }
+
+  if (isPlaceholderEmailDomain(cleanEmail)) {
+    return {
+      success: false,
+      status: "INVALID_EMAIL",
+      provider: "NONE",
+      error: `Placeholder domain in "${options.to}" cannot receive real emails. Replace @example.com with the student's actual email address.`,
     };
   }
 
@@ -644,21 +696,40 @@ export async function sendOfficialLetterEmail(
 
   const errors: string[] = [];
 
-  // 1. Try SMTP (Nodemailer) with attachments
-  const smtpUser = process.env.SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
+  // 1. Try SMTP (Nodemailer) with attachments (supports admin override or Vercel env SMTP)
+  const overrideUser = options.smtpOverride?.user?.trim() || "";
+  const overridePass = options.smtpOverride?.pass?.trim() || "";
+  const useOverride = Boolean(overrideUser && overridePass);
+
+  const smtpHost =
+    (useOverride ? options.smtpOverride?.host?.trim() : process.env.SMTP_HOST?.trim()) ||
+    "smtp.gmail.com";
+  const smtpPort =
+    (useOverride && options.smtpOverride?.port
+      ? Number(options.smtpOverride.port)
+      : Number(process.env.SMTP_PORT)) || 465;
+  const smtpUser = useOverride ? overrideUser : process.env.SMTP_USER?.trim() || "";
+  const rawSmtpPass = useOverride ? overridePass : process.env.SMTP_PASS?.trim() || "";
+  const smtpPass =
+    smtpHost.toLowerCase().includes("gmail")
+      ? rawSmtpPass.replace(/\s+/g, "")
+      : rawSmtpPass;
+  const smtpFrom = useOverride
+    ? `"${options.smtpOverride?.fromName?.trim() || "Akash Technolabs"}" <${smtpUser}>`
+    : process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`;
+
   if (smtpUser && smtpPass) {
     try {
       const nodemailer = await import("nodemailer");
       const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || "smtp.gmail.com",
-        port: Number(process.env.SMTP_PORT) || 465,
-        secure: Number(process.env.SMTP_PORT) === 465 || !process.env.SMTP_PORT,
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
         auth: { user: smtpUser, pass: smtpPass },
       });
 
       const info = await transporter.sendMail({
-        from: process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`,
+        from: smtpFrom,
         to: cleanEmail,
         subject: options.subject,
         html: emailHtml,
@@ -725,7 +796,16 @@ export async function sendOfficialLetterEmail(
         typeof resData?.message === "string" && resData.message
           ? resData.message
           : `Resend HTTP ${response.status}`;
-      errors.push(`Resend: ${errMsg}`);
+      const isSandboxRestriction =
+        errMsg.toLowerCase().includes("testing emails to your own email address") ||
+        errMsg.toLowerCase().includes("verify a domain");
+      if (isSandboxRestriction && !smtpUser) {
+        errors.push(
+          `Resend Sandbox blocked external recipient (${cleanEmail}). Open "Sender Email Setup (Gmail SMTP)" in the modal and enter a Gmail + 16-char App Password, or verify your domain at resend.com/domains.`
+        );
+      } else {
+        errors.push(`Resend: ${errMsg}`);
+      }
     } catch (resendErr: unknown) {
       const msg = resendErr instanceof Error ? resendErr.message : "Resend network error";
       errors.push(`Resend: ${msg}`);

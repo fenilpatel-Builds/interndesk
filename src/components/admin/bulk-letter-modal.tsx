@@ -54,10 +54,15 @@ import {
 } from "lucide-react";
 import type { EmailDeliveryRecord } from "@/lib/documents/email-delivery-store";
 import {
+  EmailProviderStatus,
+  SmtpSenderOverride,
   UploadedAttachmentInfo,
   readFileBase64ForEmail,
   isValidEmailAddress,
+  isPlaceholderEmailDomain,
+  isDeliverableEmailAddress,
 } from "@/lib/documents/attachment-helpers";
+import { SmtpSenderPanel } from "./smtp-sender-panel";
 import { Button } from "@/components/ui/button";
 import {
   CandidateLetterRow,
@@ -289,8 +294,19 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   const [attachPdfToEmail, setAttachPdfToEmail] = useState<boolean>(true);
   const [includeLetterBodyInEmail, setIncludeLetterBodyInEmail] = useState<boolean>(false);
 
+  const [emailProviderStatus, setEmailProviderStatus] = useState<EmailProviderStatus | null>(null);
+  const [smtpOverride, setSmtpOverride] = useState<SmtpSenderOverride | null>(null);
+
   const validEmailCandidateCount = useMemo(
     () => candidates.filter((c) => isValidEmailAddress(c.recipientEmail)).length,
+    [candidates]
+  );
+  const placeholderEmailCandidateCount = useMemo(
+    () => candidates.filter((c) => isPlaceholderEmailDomain(c.recipientEmail)).length,
+    [candidates]
+  );
+  const deliverableEmailCandidateCount = useMemo(
+    () => candidates.filter((c) => isDeliverableEmailAddress(c.recipientEmail)).length,
     [candidates]
   );
   const [emailDispatchProgress, setEmailDispatchProgress] = useState<{
@@ -449,6 +465,9 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
         const data = await res.json();
         if (Array.isArray(data.history)) {
           setEmailHistory(data.history);
+        }
+        if (data.providerStatus) {
+          setEmailProviderStatus(data.providerStatus);
         }
       }
     } catch {
@@ -1059,6 +1078,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                         },
                       ]
                     : undefined,
+                smtpOverride: smtpOverride || undefined,
               },
               batchId,
             }),
@@ -2314,10 +2334,15 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">
-              {candidates.filter((c) => c.recipientEmail && c.recipientEmail.includes("@")).length} / {candidates.length} Valid Emails
+              {deliverableEmailCandidateCount} / {candidates.length} Deliverable Emails
             </span>
+            {placeholderEmailCandidateCount > 0 && (
+              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                {placeholderEmailCandidateCount} Placeholder (@example.com)
+              </span>
+            )}
             {candidates.some((c) => !c.recipientEmail || !c.recipientEmail.includes("@")) && (
               <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
                 {candidates.filter((c) => !c.recipientEmail || !c.recipientEmail.includes("@")).length} Missing Email
@@ -2325,6 +2350,13 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             )}
           </div>
         </div>
+
+        <SmtpSenderPanel
+          providerStatus={emailProviderStatus}
+          smtpOverride={smtpOverride}
+          onSmtpOverrideChange={setSmtpOverride}
+          placeholderCount={placeholderEmailCandidateCount}
+        />
 
         <div className="space-y-3">
           <div>
@@ -3701,6 +3733,23 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               </div>
             )}
 
+            {emailDispatchProgress.status !== "SENDING" &&
+              emailDispatchProgress.results.some(
+                (r) =>
+                  r.status === "FAILED" &&
+                  (r.errorMessage?.includes("Sandbox") ||
+                    r.errorMessage?.includes("verify a domain") ||
+                    r.errorMessage?.includes("SMTP"))
+              ) && (
+                <SmtpSenderPanel
+                  providerStatus={emailProviderStatus}
+                  smtpOverride={smtpOverride}
+                  onSmtpOverrideChange={setSmtpOverride}
+                  placeholderCount={placeholderEmailCandidateCount}
+                  compact
+                />
+              )}
+
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               {emailDispatchProgress.status !== "SENDING" &&
                 emailDispatchProgress.results.some((r) => r.status === "FAILED") && (
@@ -3840,6 +3889,14 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                     No valid email addresses found in the Excel roster. Add emails to candidates or check the spreadsheet column before sending.
                   </p>
                 )}
+
+                <SmtpSenderPanel
+                  providerStatus={emailProviderStatus}
+                  smtpOverride={smtpOverride}
+                  onSmtpOverrideChange={setSmtpOverride}
+                  placeholderCount={placeholderEmailCandidateCount}
+                  compact
+                />
 
                 <div className="space-y-2">
                   <div>
