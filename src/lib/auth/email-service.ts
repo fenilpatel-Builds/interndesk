@@ -491,6 +491,11 @@ export interface OfficialLetterEmailOptions {
     filename: string;
     base64Content: string;
   };
+  extraAttachments?: Array<{
+    filename: string;
+    base64Content: string;
+    contentType?: string;
+  }>;
 }
 
 export interface OfficialLetterEmailResult {
@@ -592,8 +597,13 @@ export async function sendOfficialLetterEmail(
             ${letterSummaryHtml}
 
             ${
-              options.pdfAttachment
-                ? `<p style="font-size:12px;color:#047857;font-weight:700;background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 14px;border-radius:10px;">📎 Official Signed PDF Attached: ${escapeHtmlSafe(options.pdfAttachment.filename)}</p>`
+              options.pdfAttachment || (options.extraAttachments && options.extraAttachments.length > 0)
+                ? `<div style="font-size:12px;color:#047857;font-weight:700;background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 14px;border-radius:10px;line-height:1.7;">
+                    ${options.pdfAttachment ? `<div>📎 Official Signed PDF Attached: ${escapeHtmlSafe(options.pdfAttachment.filename)}</div>` : ""}
+                    ${(options.extraAttachments || [])
+                      .map((att) => `<div>📎 Attached Document: ${escapeHtmlSafe(att.filename)}</div>`)
+                      .join("")}
+                  </div>`
                 : ""
             }
 
@@ -612,9 +622,29 @@ export async function sendOfficialLetterEmail(
     </html>
   `;
 
+  const combinedAttachments: Array<{ filename: string; base64Content: string; contentType?: string }> = [];
+  if (options.pdfAttachment?.filename && options.pdfAttachment?.base64Content) {
+    combinedAttachments.push({
+      filename: options.pdfAttachment.filename,
+      base64Content: options.pdfAttachment.base64Content,
+      contentType: "application/pdf",
+    });
+  }
+  if (Array.isArray(options.extraAttachments)) {
+    for (const att of options.extraAttachments) {
+      if (att?.filename && att?.base64Content) {
+        combinedAttachments.push({
+          filename: att.filename,
+          base64Content: att.base64Content,
+          contentType: att.contentType,
+        });
+      }
+    }
+  }
+
   const errors: string[] = [];
 
-  // 1. Try SMTP (Nodemailer) with PDF attachment
+  // 1. Try SMTP (Nodemailer) with attachments
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
   if (smtpUser && smtpPass) {
@@ -632,15 +662,14 @@ export async function sendOfficialLetterEmail(
         to: cleanEmail,
         subject: options.subject,
         html: emailHtml,
-        attachments: options.pdfAttachment
-          ? [
-              {
-                filename: options.pdfAttachment.filename,
-                content: Buffer.from(options.pdfAttachment.base64Content, "base64"),
-                contentType: "application/pdf",
-              },
-            ]
-          : undefined,
+        attachments:
+          combinedAttachments.length > 0
+            ? combinedAttachments.map((att) => ({
+                filename: att.filename,
+                content: Buffer.from(att.base64Content, "base64"),
+                ...(att.contentType ? { contentType: att.contentType } : {}),
+              }))
+            : undefined,
       });
 
       return {
@@ -655,7 +684,7 @@ export async function sendOfficialLetterEmail(
     }
   }
 
-  // 2. Try Resend REST API with PDF attachment
+  // 2. Try Resend REST API with attachments
   const resendApiKey = process.env.RESEND_API_KEY;
   const resendFrom = process.env.EMAIL_FROM || "Akash Technolabs <onboarding@resend.dev>";
   if (resendApiKey) {
@@ -666,13 +695,11 @@ export async function sendOfficialLetterEmail(
         subject: options.subject,
         html: emailHtml,
       };
-      if (options.pdfAttachment) {
-        payload.attachments = [
-          {
-            filename: options.pdfAttachment.filename,
-            content: options.pdfAttachment.base64Content,
-          },
-        ];
+      if (combinedAttachments.length > 0) {
+        payload.attachments = combinedAttachments.map((att) => ({
+          filename: att.filename,
+          content: att.base64Content,
+        }));
       }
 
       const response = await fetch("https://api.resend.com/emails", {

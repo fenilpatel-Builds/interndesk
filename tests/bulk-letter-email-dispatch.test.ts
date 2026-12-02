@@ -5,6 +5,7 @@ import {
   dispatchBulkLetterEmails,
   getBulkEmailDispatchHistory,
 } from "../src/lib/documents/bulk-email-dispatcher";
+import { isValidEmailAddress } from "../src/lib/documents/attachment-helpers";
 
 vi.mock("../src/lib/auth/email-service", async () => {
   const actual = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
@@ -151,5 +152,60 @@ describe("Bulk Letter Email Dispatch & Delivery History", () => {
     expect(historyPayload.stats.missingOrInvalid).toBe(1);
 
     expect(sendOfficialLetterEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it("forwards custom uploaded extraAttachments alongside signed PDF for single and bulk dispatches", async () => {
+    const sampleBase64 = Buffer.from("Hello Akash Syllabus").toString("base64");
+    const result = await dispatchBulkLetterEmails({
+      adminEmail: "admin@akashtechnolabs.com",
+      candidates: [
+        {
+          id: "single_1",
+          studentName: "Dev Pawar",
+          salutation: "Mr.",
+          recipientEmail: "dev.pawar@example.com",
+          internshipPosition: "Full Stack Intern",
+          technology: "Next.js & PostgreSQL",
+          commencementDate: "01-06-2026",
+          continueUntilDate: "30-11-2026",
+          documentNumber: "ID-AKT-555",
+        },
+      ],
+      options: {
+        templateKey: "INTERNSHIP_OFFER",
+        letterDate: "02-12-2026",
+        saveToRegistry: false,
+      },
+      emailOptions: {
+        subjectTemplate: "Welcome {{name}} - {{title}}",
+        messageTemplate: "Please find your offer letter and onboarding syllabus attached.",
+        attachPdf: true,
+        extraAttachments: [
+          {
+            filename: "Onboarding_Syllabus.pdf",
+            base64Content: sampleBase64,
+            contentType: "application/pdf",
+          },
+        ],
+      },
+    });
+
+    expect(result.summary.delivered).toBe(1);
+    expect(result.results[0].pdfFilename).toContain("ID-AKT-555_Dev_Pawar");
+    expect(result.results[0].pdfFilename).toContain("Onboarding_Syllabus.pdf");
+
+    expect(sendOfficialLetterEmail).toHaveBeenCalledTimes(1);
+    const callArg = vi.mocked(sendOfficialLetterEmail).mock.calls[0][0];
+    expect(callArg.pdfAttachment?.filename).toContain("ID-AKT-555_Dev_Pawar");
+    expect(callArg.extraAttachments).toHaveLength(1);
+    expect(callArg.extraAttachments?.[0]).toMatchObject({
+      filename: "Onboarding_Syllabus.pdf",
+      base64Content: sampleBase64,
+      contentType: "application/pdf",
+    });
+
+    expect(isValidEmailAddress("dev.pawar@example.com")).toBe(true);
+    expect(isValidEmailAddress("bad-email")).toBe(false);
+    expect(isValidEmailAddress("")).toBe(false);
   });
 });

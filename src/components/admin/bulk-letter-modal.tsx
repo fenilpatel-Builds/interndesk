@@ -53,6 +53,11 @@ import {
   XCircle,
 } from "lucide-react";
 import type { EmailDeliveryRecord } from "@/lib/documents/email-delivery-store";
+import {
+  UploadedAttachmentInfo,
+  readFileBase64ForEmail,
+  isValidEmailAddress,
+} from "@/lib/documents/attachment-helpers";
 import { Button } from "@/components/ui/button";
 import {
   CandidateLetterRow,
@@ -256,12 +261,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   // Custom Content Source: Paste Draft or Attach File
   const [contentAssistantTab, setContentAssistantTab] = useState<"PASTE" | "ATTACH">("PASTE");
   const [pastedRawText, setPastedRawText] = useState<string>("");
-  const [attachedFile, setAttachedFile] = useState<{
-    name: string;
-    size: number;
-    type: string;
-    uploadedAt: string;
-  } | null>(null);
+  const [attachedFile, setAttachedFile] = useState<UploadedAttachmentInfo | null>(null);
+  const [attachUploadedFileToEmail, setAttachUploadedFileToEmail] = useState<boolean>(true);
 
   // Database Synchronization Option
   const [saveToRegistry, setSaveToRegistry] = useState<boolean>(true);
@@ -287,6 +288,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   );
   const [attachPdfToEmail, setAttachPdfToEmail] = useState<boolean>(true);
   const [includeLetterBodyInEmail, setIncludeLetterBodyInEmail] = useState<boolean>(false);
+
+  const validEmailCandidateCount = useMemo(
+    () => candidates.filter((c) => isValidEmailAddress(c.recipientEmail)).length,
+    [candidates]
+  );
   const [emailDispatchProgress, setEmailDispatchProgress] = useState<{
     current: number;
     total: number;
@@ -851,11 +857,31 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       });
     }
 
+    const uploadedAt = new Date().toISOString();
     setAttachedFile({
       name: file.name,
       size: file.size,
       type: file.type || "application/octet-stream",
-      uploadedAt: new Date().toISOString(),
+      uploadedAt,
+    });
+
+    readFileBase64ForEmail(file).then(({ base64Content, exceedsLimit }) => {
+      if (exceedsLimit) {
+        if (!isTextFile) {
+          setStatusMessage({
+            type: "success",
+            text: `Attached "${file.name}" to document metadata (files over 4 MB cannot be embedded directly inside bulk email payloads).`,
+          });
+        }
+        return;
+      }
+      if (base64Content) {
+        setAttachedFile((prev) =>
+          prev && prev.name === file.name && prev.uploadedAt === uploadedAt
+            ? { ...prev, base64Content }
+            : prev
+        );
+      }
     });
   };
 
@@ -1023,6 +1049,16 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 messageTemplate: emailMessageTemplate,
                 attachPdf: attachPdfToEmail,
                 includeLetterBodyInEmail,
+                extraAttachments:
+                  attachUploadedFileToEmail && attachedFile?.base64Content
+                    ? [
+                        {
+                          filename: attachedFile.name,
+                          base64Content: attachedFile.base64Content,
+                          contentType: attachedFile.type,
+                        },
+                      ]
+                    : undefined,
               },
               batchId,
             }),
@@ -2360,6 +2396,18 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 />
                 <span>Also include full letter text inside email</span>
               </label>
+
+              {attachedFile?.base64Content && (
+                <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={attachUploadedFileToEmail}
+                    onChange={(e) => setAttachUploadedFileToEmail(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                  />
+                  <span>Also attach &ldquo;{attachedFile.name}&rdquo;</span>
+                </label>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -3707,8 +3755,12 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
 
       {/* Generation Progress Modal / Overlay */}
       {generationProgress && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 w-full max-w-md space-y-5">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in overflow-y-auto">
+          <div
+            className={`bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 w-full space-y-5 my-auto ${
+              generationProgress.status === "DONE" ? "max-w-lg" : "max-w-md"
+            }`}
+          >
             <div className="text-center space-y-2">
               <div className="w-12 h-12 rounded-full bg-blue-50 text-[#0F4C81] flex items-center justify-center mx-auto shadow-inner">
                 {generationProgress.status === "DONE" ? (
@@ -3762,8 +3814,87 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               </div>
             )}
 
+            {/* Optional Post-Generation Email Dispatch Section */}
+            {generationProgress.status === "DONE" && candidates.length > 0 && (
+              <div className="bg-slate-50/90 border border-slate-200 rounded-xl p-4 space-y-3 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-[#0F4C81]" />
+                    <span className="text-xs font-bold text-slate-900">
+                      Send Each Letter to Student&apos;s Excel Email
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      validEmailCandidateCount > 0
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}
+                  >
+                    {validEmailCandidateCount} of {candidates.length} Excel Email IDs Ready
+                  </span>
+                </div>
+
+                {validEmailCandidateCount === 0 && (
+                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 font-medium">
+                    No valid email addresses found in the Excel roster. Add emails to candidates or check the spreadsheet column before sending.
+                  </p>
+                )}
+
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wide mb-1">
+                      Email Subject
+                    </label>
+                    <input
+                      type="text"
+                      value={emailSubjectTemplate}
+                      onChange={(e) => setEmailSubjectTemplate(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#0F4C81]/30"
+                      placeholder="Official {{title}} – Akash Technolabs ({{student_name}})"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wide mb-1">
+                      Email Paragraph / Cover Message
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={emailMessageTemplate}
+                      onChange={(e) => setEmailMessageTemplate(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 leading-relaxed focus:outline-hidden focus:ring-2 focus:ring-[#0F4C81]/30"
+                      placeholder="Write a custom message for every candidate (use {{name}}, {{title}}, {{position}})..."
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-700 pt-0.5">
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={attachPdfToEmail}
+                      onChange={(e) => setAttachPdfToEmail(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded text-[#0F4C81] border-slate-300"
+                    />
+                    <span>Attach Signed PDF Letter</span>
+                  </label>
+                  {attachedFile?.base64Content && (
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={attachUploadedFileToEmail}
+                        onChange={(e) => setAttachUploadedFileToEmail(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded text-[#0F4C81] border-slate-300"
+                      />
+                      <span className="truncate max-w-44">Attach &ldquo;{attachedFile.name}&rdquo;</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Actions on Finish / Error */}
-            <div className="pt-2 flex items-center justify-end gap-2">
+            <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
               {generationProgress.status === "DONE" && generatedZipBlob && (
                 <Button
                   size="sm"
@@ -3777,10 +3908,25 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                     document.body.removeChild(a);
                     setTimeout(() => URL.revokeObjectURL(url), 2000);
                   }}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 mr-1" />
                   Download ZIP Again
+                </Button>
+              )}
+
+              {generationProgress.status === "DONE" && candidates.length > 0 && (
+                <Button
+                  size="sm"
+                  disabled={validEmailCandidateCount === 0}
+                  onClick={() => {
+                    setGenerationProgress(null);
+                    handleSendBulkEmails(candidates);
+                  }}
+                  className="bg-[#0F4C81] hover:bg-[#0C3D68] disabled:opacity-50 text-white font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 mr-1" />
+                  Send Letters in Mail ({validEmailCandidateCount})
                 </Button>
               )}
 
@@ -3788,7 +3934,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 size="sm"
                 variant={generationProgress.status === "DONE" ? "outline" : "primary"}
                 onClick={() => setGenerationProgress(null)}
-                className="text-xs font-bold rounded-xl"
+                className="text-xs font-bold rounded-xl cursor-pointer"
               >
                 {generationProgress.status === "DONE" ? "Close" : "Dismiss"}
               </Button>

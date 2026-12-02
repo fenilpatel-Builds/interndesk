@@ -35,8 +35,17 @@ import {
   Upload,
   Columns,
   FileUp,
+  Mail,
+  Send,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CandidateLetterRow } from "@/lib/documents/bulk-letter-engine";
+import {
+  UploadedAttachmentInfo,
+  readFileBase64ForEmail,
+  isValidEmailAddress,
+} from "@/lib/documents/attachment-helpers";
 import {
   downloadAkashOfferLetterPdf,
   isFemaleCandidate,
@@ -332,16 +341,28 @@ export function LetterGenerateModal({
   const [pastedRawText, setPastedRawText] = useState("");
 
   // Attached File State (Upload Drafts / Syllabus / NOC attachments)
-  const [attachedFile, setAttachedFile] = useState<{
-    name: string;
-    size: number;
-    type: string;
-    uploadedAt: string;
-  } | null>(null);
+  const [attachedFile, setAttachedFile] = useState<UploadedAttachmentInfo | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Content Assistant Mode: "PASTE" or "ATTACH"
   const [contentAssistantTab, setContentAssistantTab] = useState<"PASTE" | "ATTACH">(initialCustomTab || "PASTE");
+
+  // Single Letter Email Dispatch State
+  const [savedDocNumber, setSavedDocNumber] = useState<string>("");
+  const [emailSubject, setEmailSubject] = useState<string>(
+    "Official {{title}} – Akash Technolabs ({{student_name}})"
+  );
+  const [emailMessage, setEmailMessage] = useState<string>(
+    "Dear {{name}},\n\nGreetings from Akash Technolabs! Please find attached your official {{title}} for the {{position}} ({{technology}}) program scheduled from {{commencement_date}} to {{continue_until_date}}.\n\nPlease review the attached document(s) and reach out if you need any further information."
+  );
+  const [attachPdfToEmail, setAttachPdfToEmail] = useState<boolean>(true);
+  const [attachUploadedFileToEmail, setAttachUploadedFileToEmail] = useState<boolean>(true);
+  const [includeLetterBodyInEmail, setIncludeLetterBodyInEmail] = useState<boolean>(false);
+  const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
+  const [emailStatusBanner, setEmailStatusBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (initialCustomTab && isOpen) {
@@ -421,7 +442,9 @@ export function LetterGenerateModal({
     if (isOpen) {
       setViewMode("FORM");
       setStatusMessage(null);
+      setEmailStatusBanner(null);
       setIsSubmitting(false);
+      setIsSendingEmail(false);
       setShowPasteHelper(false);
       setPastedRawText("");
 
@@ -500,9 +523,13 @@ export function LetterGenerateModal({
         } else {
           setAttachedFile(null);
         }
+        setSavedDocNumber(
+          initialDoc.docNumber || raw.document_number || ""
+        );
       } else {
         // CREATE MODE: Fresh blank document
         setAttachedFile(null);
+        setSavedDocNumber("");
         setIsCustomEdited(false);
         setLetterDate(getTodayFormattedDDMMYYYY());
         setSalutation("Mr.");
@@ -686,11 +713,29 @@ export function LetterGenerateModal({
       });
     }
 
+    const uploadedAt = new Date().toISOString();
     setAttachedFile({
       name: file.name,
       size: file.size,
       type: file.type || "application/octet-stream",
-      uploadedAt: new Date().toISOString(),
+      uploadedAt,
+    });
+
+    readFileBase64ForEmail(file).then(({ base64Content, exceedsLimit }) => {
+      if (exceedsLimit && !isTextFile) {
+        setStatusMessage({
+          type: "success",
+          text: `Attached "${file.name}" (${(file.size / 1024).toFixed(1)} KB) to document record (files over 4 MB cannot be embedded inside email payloads).`,
+        });
+        return;
+      }
+      if (base64Content) {
+        setAttachedFile((prev) =>
+          prev && prev.name === file.name && prev.uploadedAt === uploadedAt
+            ? { ...prev, base64Content }
+            : prev
+        );
+      }
     });
   };
 
@@ -698,6 +743,117 @@ export function LetterGenerateModal({
     setAttachedFile(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  };
+
+  const handleSendSingleEmail = async () => {
+    setEmailStatusBanner(null);
+
+    if (!studentName.trim()) {
+      const msg = "Please enter or select the student's full name before sending an email.";
+      setEmailStatusBanner({ type: "error", text: msg });
+      setStatusMessage({ type: "error", text: msg });
+      return;
+    }
+
+    if (!isValidEmailAddress(recipientEmail)) {
+      const msg = "Please enter a valid recipient email address (e.g. student@domain.com).";
+      setEmailStatusBanner({ type: "error", text: msg });
+      setStatusMessage({ type: "error", text: msg });
+      return;
+    }
+
+    setIsSendingEmail(true);
+    try {
+      const singleId = `single_${Date.now()}`;
+      const activeTmpl = LETTER_TEMPLATES.find((t) => t.key === templateKey);
+      const resolvedCustomUniversity =
+        universityId === "CUSTOM" ? customUniversity.trim() || undefined : undefined;
+
+      const candRow: CandidateLetterRow = {
+        id: singleId,
+        salutation,
+        studentName: studentName.trim(),
+        recipientEmail: recipientEmail.trim(),
+        internshipPosition: internshipPosition.trim() || `${technology || "Software"} Intern`,
+        technology: technology.trim() || "Full Stack Web Development",
+        commencementDate: commencementDate.trim() || "1st June 2026",
+        continueUntilDate: continueUntilDate.trim() || "30th November 2026",
+        letterDate: letterDate.trim() || getTodayFormattedDDMMYYYY(),
+        documentNumber:
+          savedDocNumber ||
+          initialDoc?.docNumber ||
+          initialDoc?.rawDoc?.document_number ||
+          undefined,
+        university: resolvedCustomUniversity,
+        purpose,
+      };
+
+      const res = await fetch("/api/admin/documents/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candidates: [candRow],
+          options: {
+            templateKey,
+            letterDate: candRow.letterDate,
+            title: letterTitle || activeTmpl?.defaultTitle,
+            individualCustomDescriptions: isCustomEdited ? { [singleId]: description } : undefined,
+            individualCustomTitles: letterTitle ? { [singleId]: letterTitle } : undefined,
+            signatoryName: "Akash Padhiyar",
+            signatoryRole: "CEO",
+            universityId,
+            purpose,
+            saveToRegistry: false,
+          },
+          emailOptions: {
+            subjectTemplate: emailSubject,
+            messageTemplate: emailMessage,
+            attachPdf: attachPdfToEmail,
+            includeLetterBodyInEmail,
+            extraAttachments:
+              attachUploadedFileToEmail && attachedFile?.base64Content
+                ? [
+                    {
+                      filename: attachedFile.name,
+                      base64Content: attachedFile.base64Content,
+                      contentType: attachedFile.type,
+                    },
+                  ]
+                : undefined,
+          },
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      const firstResult = Array.isArray(data.results) ? data.results[0] : null;
+      if (!res.ok || !firstResult) {
+        throw new Error(data?.error || `Email dispatch failed (HTTP ${res.status}).`);
+      }
+
+      if (firstResult.status === "DELIVERED" || firstResult.status === "SENT") {
+        const attachmentNote =
+          attachUploadedFileToEmail && attachedFile?.base64Content
+            ? ` (with signed PDF + "${attachedFile.name}")`
+            : attachPdfToEmail
+            ? " (with official signed PDF)"
+            : "";
+        const msg = `Letter delivered to ${candRow.recipientEmail}${attachmentNote} via ${firstResult.provider || "Email"}. Recorded in Email History.`;
+        setEmailStatusBanner({ type: "success", text: msg });
+        setStatusMessage({ type: "success", text: msg });
+      } else {
+        const msg =
+          firstResult.errorMessage ||
+          `Email status: ${firstResult.status}. Check SMTP/Resend configuration.`;
+        setEmailStatusBanner({ type: "error", text: msg });
+        setStatusMessage({ type: "error", text: msg });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to send letter email.";
+      setEmailStatusBanner({ type: "error", text: msg });
+      setStatusMessage({ type: "error", text: msg });
+    } finally {
+      setIsSendingEmail(false);
     }
   };
 
@@ -782,6 +938,9 @@ export function LetterGenerateModal({
       });
 
       if (data.document) {
+        if (data.document.document_number) {
+          setSavedDocNumber(data.document.document_number);
+        }
         try {
           const cachedAdmin = localStorage.getItem("admin_documents_cache");
           if (cachedAdmin) {
@@ -1779,28 +1938,202 @@ export function LetterGenerateModal({
                     Akash Technolabs Authentic
                   </span>
                 </div>
+                {/* Card 8: Email Dispatch, Attached Document & Cover Message */}
+                <div className="bg-emerald-50/40 rounded-2xl border border-emerald-200/80 p-4 space-y-3 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                        8. Send Letter &amp; Message via Email
+                      </h4>
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                        isValidEmailAddress(recipientEmail)
+                          ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                          : "bg-amber-50 text-amber-700 border-amber-200"
+                      }`}
+                    >
+                      {isValidEmailAddress(recipientEmail)
+                        ? `Ready: ${recipientEmail.trim()}`
+                        : "Enter Recipient Email"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Recipient Email Address *
+                      </label>
+                      <input
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => setRecipientEmail(e.target.value)}
+                        placeholder="e.g. student@college.edu"
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Email Subject Line
+                      </label>
+                      <input
+                        type="text"
+                        value={emailSubject}
+                        onChange={(e) => setEmailSubject(e.target.value)}
+                        placeholder="Official {{title}} – Akash Technolabs ({{student_name}})"
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Email Paragraph / Custom Message to Student
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={emailMessage}
+                      onChange={(e) => setEmailMessage(e.target.value)}
+                      placeholder="Write your personalized cover message or instructions for the student..."
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl text-slate-800 leading-relaxed focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-700">
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={attachPdfToEmail}
+                          onChange={(e) => setAttachPdfToEmail(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                        />
+                        <span>Attach Signed PDF</span>
+                      </label>
+
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={includeLetterBodyInEmail}
+                          onChange={(e) => setIncludeLetterBodyInEmail(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                        />
+                        <span>Include Letter Text in Body</span>
+                      </label>
+
+                      {attachedFile ? (
+                        attachedFile.base64Content ? (
+                          <label className="flex items-center gap-1.5 cursor-pointer select-none text-emerald-800">
+                            <input
+                              type="checkbox"
+                              checked={attachUploadedFileToEmail}
+                              onChange={(e) => setAttachUploadedFileToEmail(e.target.checked)}
+                              className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                            />
+                            <span className="truncate max-w-48">
+                              Attach &ldquo;{attachedFile.name}&rdquo;
+                            </span>
+                          </label>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer flex items-center gap-1"
+                            title="Re-select this file to embed raw attachment bytes in email"
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            <span>Re-attach &ldquo;{attachedFile.name}&rdquo; for email</span>
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer flex items-center gap-1"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          <span>+ Attach File</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isSendingEmail || !isValidEmailAddress(recipientEmail)}
+                      onClick={handleSendSingleEmail}
+                      className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-4 py-2"
+                    >
+                      {isSendingEmail ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Sending Email...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send Letter via Email</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {emailStatusBanner && (
+                    <div
+                      className={`px-3 py-2 rounded-xl text-[11px] font-semibold flex items-center gap-2 border ${
+                        emailStatusBanner.type === "success"
+                          ? "bg-emerald-100/70 text-emerald-900 border-emerald-300"
+                          : "bg-red-50 text-red-800 border-red-200"
+                      }`}
+                    >
+                      {emailStatusBanner.type === "success" ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                      )}
+                      <span>{emailStatusBanner.text}</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Submit Button */}
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className={`${
-                    isEditMode
-                      ? "bg-amber-600 hover:bg-amber-700"
-                      : "bg-[#0F4C81] hover:bg-[#0C3D68]"
-                  } text-white font-bold px-6 py-2.5 rounded-xl shadow-md text-xs cursor-pointer flex items-center gap-1.5`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {isSubmitting
-                      ? "Saving Document..."
-                      : isEditMode
-                      ? "💾 Save & Update Official Document"
-                      : "✔ Issue & Dispatch Official Letter"}
-                  </span>
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className={`${
+                      isEditMode
+                        ? "bg-amber-600 hover:bg-amber-700"
+                        : "bg-[#0F4C81] hover:bg-[#0C3D68]"
+                    } text-white font-bold px-5 py-2.5 rounded-xl shadow-md text-xs cursor-pointer flex items-center gap-1.5`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {isSubmitting
+                        ? "Saving Document..."
+                        : isEditMode
+                        ? "Save & Update Official Document"
+                        : "Issue & Save Official Letter"}
+                    </span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    disabled={isSendingEmail || !isValidEmailAddress(recipientEmail)}
+                    onClick={handleSendSingleEmail}
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-4 py-2.5 rounded-xl shadow-md text-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isSendingEmail ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Mail className="w-4 h-4" />
+                    )}
+                    <span>{isSendingEmail ? "Sending..." : "Send in Mail"}</span>
+                  </Button>
+                </div>
 
                 <div className="flex items-center gap-2">
                   <Button
@@ -1916,7 +2249,7 @@ export function LetterGenerateModal({
           </div>
 
           {/* Action buttons on top bar */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
               size="sm"
@@ -1939,6 +2272,29 @@ export function LetterGenerateModal({
 
             <Button
               type="button"
+              size="sm"
+              disabled={isSendingEmail || !isValidEmailAddress(recipientEmail)}
+              onClick={handleSendSingleEmail}
+              title={
+                isValidEmailAddress(recipientEmail)
+                  ? `Send signed letter email to ${recipientEmail}`
+                  : "Enter a valid recipient email address first"
+              }
+              className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-3 py-1.5"
+            >
+              {isSendingEmail ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Mail className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {isSendingEmail ? "Sending..." : "Send Mail"}
+              </span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
               onClick={(e) => {
                 const formElem = document.getElementById("letter-editor-form") as HTMLFormElement | null;
                 if (formElem) {
@@ -1958,7 +2314,7 @@ export function LetterGenerateModal({
                   ? "Saving..."
                   : isEditMode
                   ? "Save Changes"
-                  : "Issue & Dispatch"}
+                  : "Issue & Save"}
               </span>
             </Button>
 

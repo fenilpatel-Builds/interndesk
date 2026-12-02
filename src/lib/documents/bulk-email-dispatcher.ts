@@ -24,6 +24,11 @@ export interface BulkEmailOptions {
   messageTemplate?: string;
   attachPdf?: boolean;
   includeLetterBodyInEmail?: boolean;
+  extraAttachments?: Array<{
+    filename: string;
+    base64Content: string;
+    contentType?: string;
+  }>;
 }
 
 export interface BulkEmailDispatchSummary {
@@ -192,6 +197,10 @@ export async function dispatchBulkLetterEmails(params: {
       };
     }
 
+    const extraAttachments = Array.isArray(emailOptions?.extraAttachments)
+      ? emailOptions.extraAttachments.filter((att) => att?.filename && att?.base64Content)
+      : [];
+
     const sendResult = await sendOfficialLetterEmail({
       to: cand.recipientEmail || "",
       candidateName: `${cand.salutation || "Mr."} ${cand.studentName}`.trim(),
@@ -206,7 +215,12 @@ export async function dispatchBulkLetterEmails(params: {
       continueUntilDate: cand.continueUntilDate,
       letterBodyText: includeLetterBodyInEmail ? resolvedBodyText : undefined,
       pdfAttachment,
+      extraAttachments: extraAttachments.length > 0 ? extraAttachments : undefined,
     });
+
+    const attachedNames: string[] = [];
+    if (pdfAttachment?.filename) attachedNames.push(pdfAttachment.filename);
+    for (const att of extraAttachments) attachedNames.push(att.filename);
 
     const savedRecord = emailDeliveryStore.record({
       batchId,
@@ -218,7 +232,7 @@ export async function dispatchBulkLetterEmails(params: {
       templateType: String(options?.templateKey || "INTERNSHIP_OFFER"),
       emailSubject: interpolatedSubject,
       emailMessage: interpolatedMessage,
-      pdfFilename: pdfAttachment?.filename || pdfFilename,
+      pdfFilename: attachedNames.length > 0 ? attachedNames.join(" + ") : pdfFilename,
       status: sendResult.status,
       provider: sendResult.provider,
       providerMessageId: sendResult.messageId,
