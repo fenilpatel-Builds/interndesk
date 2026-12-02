@@ -22,6 +22,14 @@ import {
   Loader2,
 } from "lucide-react";
 
+interface SubjectTrack {
+  id: string;
+  name: string;
+  category: string;
+  categoryLabel: string;
+  technology: string;
+}
+
 interface StudyMaterial {
   id: string;
   title: string;
@@ -39,8 +47,10 @@ interface StudyMaterial {
 }
 
 export default function StudentLearningCenterPage() {
+  const [selectedSubject, setSelectedSubject] = useState("ALL");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [subjects, setSubjects] = useState<SubjectTrack[]>([]);
   const [materials, setMaterials] = useState<StudyMaterial[]>([]);
   const [loading, setLoading] = useState(true);
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterial | null>(null);
@@ -62,8 +72,9 @@ export default function StudentLearningCenterPage() {
     fetch("/api/learning/materials")
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then((data) => {
-        if (active && Array.isArray(data.materials)) {
-          setMaterials(data.materials);
+        if (active) {
+          if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+          if (Array.isArray(data.materials)) setMaterials(data.materials);
         }
       })
       .catch(() => {})
@@ -77,6 +88,7 @@ export default function StudentLearningCenterPage() {
 
   const filtered = useMemo(() => {
     return materials.filter((m) => {
+      const matchesSubject = selectedSubject === "ALL" || m.subjectId === selectedSubject;
       const matchesCategory = selectedCategory === "ALL" || m.category === selectedCategory;
       const q = searchQuery.toLowerCase();
       const matchesSearch =
@@ -85,9 +97,9 @@ export default function StudentLearningCenterPage() {
         m.description.toLowerCase().includes(q) ||
         m.subjectName.toLowerCase().includes(q) ||
         (m.fileName || "").toLowerCase().includes(q);
-      return matchesCategory && matchesSearch;
+      return matchesSubject && matchesCategory && matchesSearch;
     });
-  }, [materials, selectedCategory, searchQuery]);
+  }, [materials, selectedSubject, selectedCategory, searchQuery]);
 
   const renderFormatIcon = (fmt: StudyMaterial["format"]) => {
     if (fmt === "PPT") return <Presentation className="w-5 h-5 text-orange-600" />;
@@ -108,7 +120,7 @@ export default function StudentLearningCenterPage() {
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50">
-      <StudentTopbar title="Learning Center" />
+      <StudentTopbar title="Notes & Subject Materials" />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-6">
         {/* Banner */}
@@ -116,13 +128,13 @@ export default function StudentLearningCenterPage() {
           <div className="space-y-1.5 max-w-xl">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-semibold backdrop-blur-xs">
               <Sparkles className="w-3.5 h-3.5 text-[#E52329]" />
-              <span>Program Study Materials</span>
+              <span>Notes, PPT Slides &amp; Subject Materials</span>
             </span>
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Curriculum Resource Library
+              Subject Library &amp; Study Notes
             </h2>
             <p className="text-xs sm:text-sm text-blue-100">
-              Study notes, PPT lecture decks, PDF guides, and reference materials published live by Akash Technolabs instructors.
+              Browse subjects below to read Admin-uploaded notes, download PPT decks, PDF guides, and reference materials.
             </p>
           </div>
           <Link href="/student/assessments">
@@ -132,6 +144,55 @@ export default function StudentLearningCenterPage() {
             </Button>
           </Link>
         </div>
+
+        {/* Subjects Filter Cards */}
+        {subjects.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Browse by Subject Track
+              </h3>
+              {selectedSubject !== "ALL" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubject("ALL")}
+                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                >
+                  Show All Subjects
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {subjects.map((sub) => {
+                const count = materials.filter((m) => m.subjectId === sub.id).length;
+                const active = selectedSubject === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setSelectedSubject(active ? "ALL" : sub.id)}
+                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? "bg-blue-50 border-blue-500 ring-2 ring-blue-100 shadow-xs"
+                        : "bg-white border-slate-200 hover:border-blue-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {sub.categoryLabel}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold text-blue-600">
+                        {count} {count === 1 ? "file" : "files"}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-900 mt-1.5 line-clamp-1">{sub.name}</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">{sub.technology}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Search & Category Filter */}
         <div className="space-y-3">

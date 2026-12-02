@@ -31,7 +31,12 @@ import {
   isFemaleCandidate,
   deriveTrackTechnology,
 } from "@/lib/documents/akash-pdf-generator";
-import { generateLetterContent, LetterTemplateKey } from "@/lib/documents/letter-templates";
+import {
+  generateLetterContent,
+  LETTER_TEMPLATES,
+  LetterTemplateKey,
+  UNIVERSITY_PRESETS,
+} from "@/lib/documents/letter-templates";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 
 export default function AdminDocumentsPage() {
@@ -60,9 +65,15 @@ export default function AdminDocumentsPage() {
 
   // Admin Approval Modal State
   const [selectedPendingDoc, setSelectedPendingDoc] = useState<any | null>(null);
+  const [approvalTemplateKey, setApprovalTemplateKey] = useState<LetterTemplateKey>("INTERNSHIP_OFFER");
+  const [approvalDocumentType, setApprovalDocumentType] = useState<string>("OFFER_LETTER");
+  const [approvalTitle, setApprovalTitle] = useState("");
+  const [approvalSalutation, setApprovalSalutation] = useState<"Mr." | "Ms.">("Mr.");
+  const [approvalUniversity, setApprovalUniversity] = useState<string>("STANDARD");
   const [approvalTech, setApprovalTech] = useState("");
   const [approvalStartDate, setApprovalStartDate] = useState("");
   const [approvalEndDate, setApprovalEndDate] = useState("");
+  const [approvalLetterBody, setApprovalLetterBody] = useState("");
   const [isApproving, setIsApproving] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
 
@@ -112,15 +123,132 @@ export default function AdminDocumentsPage() {
     fetchDocs();
   }, []);
 
+  const regenerateApprovalDraft = (params: {
+    templateKey: LetterTemplateKey;
+    salutation: "Mr." | "Ms.";
+    studentName: string;
+    technology: string;
+    startDate: string;
+    endDate: string;
+    universityId: string;
+    issuedDate?: string;
+    purpose?: string;
+  }) => {
+    const cleanName = params.studentName.replace(/^(Mr\.|Ms\.)\s*/i, "").trim() || "Candidate";
+    const generated = generateLetterContent({
+      templateKey: params.templateKey,
+      salutation: params.salutation,
+      studentName: cleanName,
+      internshipPosition: `${params.technology.trim() || "Software Engineering"} Intern`,
+      technology: params.technology.trim() || "Software Engineering",
+      commencementDate: params.startDate.trim() || "3rd July 2026",
+      continueUntilDate: params.endDate.trim() || "30th April 2027",
+      letterDate: params.issuedDate || new Date().toLocaleDateString("en-GB").replace(/\//g, "-"),
+      universityId: params.universityId || "STANDARD",
+      purpose: params.purpose || "Academic Project & Practicum Training",
+      signatoryName: "Akash Padhiyar",
+      signatoryRole: "CEO",
+    });
+    return generated;
+  };
+
   const openApprovalModal = (doc: any) => {
     setSelectedPendingDoc(doc);
     const raw = doc.rawDoc;
-    setApprovalTech(
-      raw?.template_data?.technology || doc.role?.replace(/Intern/i, "").trim() || "PHP / Laravel"
+    const sal: "Mr." | "Ms." =
+      raw?.template_data?.salutation === "Ms." || isFemaleCandidate(doc.student) ? "Ms." : "Mr.";
+    const tech =
+      raw?.template_data?.technology || doc.role?.replace(/Intern/i, "").trim() || "Full Stack Web Development";
+    const start = raw?.template_data?.commencement_date || "3rd July 2026";
+    const end = raw?.template_data?.continue_until_date || "30th April 2027";
+    const uni = raw?.template_data?.university || "STANDARD";
+
+    const rawTmpl = String(raw?.template_type || raw?.document_type || "").toUpperCase();
+    let initialKey: LetterTemplateKey = "INTERNSHIP_OFFER";
+    if (rawTmpl === "AKASH_STANDARD_BOY" || rawTmpl === "AKASH_STANDARD_GIRL") {
+      initialKey = rawTmpl as LetterTemplateKey;
+    } else if (rawTmpl.includes("COMPLETION")) {
+      initialKey = "INTERNSHIP_COMPLETION";
+    } else if (rawTmpl.includes("JOINING")) {
+      initialKey = "JOINING_CONFIRMATION";
+    } else if (rawTmpl.includes("CONFIRMATION")) {
+      initialKey = "INTERNSHIP_CONFIRMATION";
+    } else if (rawTmpl.includes("NOC")) {
+      initialKey = "NOC_LETTER";
+    } else if (rawTmpl.includes("EXPERIENCE")) {
+      initialKey = "EXPERIENCE_LETTER";
+    } else if (rawTmpl.includes("RELIEVING")) {
+      initialKey = "RELIEVING_LETTER";
+    } else if (rawTmpl.includes("RECOMMENDATION")) {
+      initialKey = "RECOMMENDATION_LETTER";
+    } else if (LETTER_TEMPLATES.some((t) => t.key === (rawTmpl as LetterTemplateKey))) {
+      initialKey = rawTmpl as LetterTemplateKey;
+    }
+
+    const tmplDef = LETTER_TEMPLATES.find((t) => t.key === initialKey);
+    const initialDocType = tmplDef?.documentType || raw?.document_type || "OFFER_LETTER";
+    const generated = regenerateApprovalDraft({
+      templateKey: initialKey,
+      salutation: sal,
+      studentName: doc.student || "Candidate",
+      technology: tech,
+      startDate: start,
+      endDate: end,
+      universityId: uni,
+      issuedDate: doc.appliedAt,
+      purpose: raw?.template_data?.purpose,
+    });
+
+    setApprovalTemplateKey(initialKey);
+    setApprovalDocumentType(initialDocType);
+    setApprovalTitle(doc.title || generated.title);
+    setApprovalSalutation(sal);
+    setApprovalUniversity(uni);
+    setApprovalTech(tech);
+    setApprovalStartDate(start);
+    setApprovalEndDate(end);
+    setApprovalLetterBody(
+      raw?.description_content && raw.description_content.trim().length > 100
+        ? raw.description_content
+        : generated.fullText
     );
-    setApprovalStartDate(raw?.template_data?.commencement_date || "3rd July 2026");
-    setApprovalEndDate(raw?.template_data?.continue_until_date || "30th April 2027");
     setApprovalError(null);
+  };
+
+  const handleApprovalFormatChange = (
+    nextKey: LetterTemplateKey,
+    overrides?: {
+      salutation?: "Mr." | "Ms.";
+      university?: string;
+      tech?: string;
+      start?: string;
+      end?: string;
+    }
+  ) => {
+    setApprovalTemplateKey(nextKey);
+    const tmplDef = LETTER_TEMPLATES.find((t) => t.key === nextKey);
+    if (nextKey === "AKASH_STANDARD_BOY" || nextKey === "AKASH_STANDARD_GIRL") {
+      setApprovalDocumentType("OFFER_LETTER");
+      setApprovalTitle("OFFICIAL INTERNSHIP OFFER LETTER");
+    } else if (tmplDef) {
+      setApprovalDocumentType(tmplDef.documentType);
+      setApprovalTitle(tmplDef.defaultTitle);
+    }
+
+    if (selectedPendingDoc) {
+      const generated = regenerateApprovalDraft({
+        templateKey: nextKey,
+        salutation: overrides?.salutation || approvalSalutation,
+        studentName: selectedPendingDoc.student || "Candidate",
+        technology: overrides?.tech !== undefined ? overrides.tech : approvalTech,
+        startDate: overrides?.start !== undefined ? overrides.start : approvalStartDate,
+        endDate: overrides?.end !== undefined ? overrides.end : approvalEndDate,
+        universityId: overrides?.university || approvalUniversity,
+        issuedDate: selectedPendingDoc.appliedAt,
+        purpose: selectedPendingDoc.rawDoc?.template_data?.purpose,
+      });
+      setApprovalLetterBody(generated.fullText);
+    }
   };
 
   const handleConfirmApprove = async () => {
@@ -137,6 +265,12 @@ export default function AdminDocumentsPage() {
           technology: approvalTech,
           commencementDate: approvalStartDate,
           continueUntilDate: approvalEndDate,
+          templateType: approvalTemplateKey,
+          documentType: approvalDocumentType,
+          title: approvalTitle,
+          salutation: approvalSalutation,
+          university: approvalUniversity,
+          customDescription: approvalLetterBody,
         }),
       });
       const data = await res.json();
@@ -146,8 +280,10 @@ export default function AdminDocumentsPage() {
             d.id === selectedPendingDoc.id
               ? {
                   ...d,
+                  student: data.document.recipient_name || d.student,
+                  title: data.document.title || approvalTitle,
                   status: "AVAILABLE",
-                  role: `${approvalTech} Intern`,
+                  role: data.document.recipient_role || `${approvalTech} Intern`,
                   eligibility: "Candidate Verified & Officially Approved ✓",
                   rawDoc: data.document,
                 }
@@ -779,8 +915,8 @@ export default function AdminDocumentsPage() {
 
       {/* Admin Verification & Approval Modal */}
       {selectedPendingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-6 max-h-[92vh] overflow-y-auto">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
@@ -788,10 +924,10 @@ export default function AdminDocumentsPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900 tracking-tight">
-                    Verify &amp; Approve {selectedPendingDoc.title || "Internship Document"}
+                    Verify, Select Format &amp; Approve Letter
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Akash Technolabs Administration Sign-Off
+                    Akash Technolabs Administration Sign-Off • Choose final template &amp; verify details
                   </p>
                 </div>
               </div>
@@ -803,19 +939,19 @@ export default function AdminDocumentsPage() {
               </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Candidate:</span>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <span className="font-semibold text-slate-500 block text-[10px] uppercase">Candidate</span>
                 <span className="font-bold text-slate-900">{selectedPendingDoc.student}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Email:</span>
-                <span className="font-mono text-slate-700">
+              <div>
+                <span className="font-semibold text-slate-500 block text-[10px] uppercase">Email</span>
+                <span className="font-mono text-slate-700 text-[11px] break-all">
                   {selectedPendingDoc.rawDoc?.recipient_email || selectedPendingDoc.id}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Document #:</span>
+              <div>
+                <span className="font-semibold text-slate-500 block text-[10px] uppercase">Document #</span>
                 <span className="font-mono text-blue-600 font-bold">{selectedPendingDoc.docNumber}</span>
               </div>
             </div>
@@ -827,6 +963,82 @@ export default function AdminDocumentsPage() {
             )}
 
             <div className="space-y-3 pt-1">
+              {/* Format / Template Selection & University Preset */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Select Letter Format / Template *
+                  </label>
+                  <select
+                    value={approvalTemplateKey}
+                    onChange={(e) => handleApprovalFormatChange(e.target.value as LetterTemplateKey)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    <option value="AKASH_STANDARD_BOY">Akash Official Offer Letter (Standard Male)</option>
+                    <option value="AKASH_STANDARD_GIRL">Akash Official Offer Letter (Standard Female)</option>
+                    {LETTER_TEMPLATES.map((tmpl) => (
+                      <option key={tmpl.key} value={tmpl.key}>
+                        {tmpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    University / Affiliation Format
+                  </label>
+                  <select
+                    value={approvalUniversity}
+                    onChange={(e) => {
+                      const nextUni = e.target.value;
+                      setApprovalUniversity(nextUni);
+                      handleApprovalFormatChange(approvalTemplateKey, { university: nextUni });
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    {UNIVERSITY_PRESETS.filter((u) => u.id !== "CUSTOM").map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Salutation & Official Letter Heading */}
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Salutation
+                  </label>
+                  <select
+                    value={approvalSalutation}
+                    onChange={(e) => {
+                      const nextSal = e.target.value as "Mr." | "Ms.";
+                      setApprovalSalutation(nextSal);
+                      handleApprovalFormatChange(approvalTemplateKey, { salutation: nextSal });
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    <option value="Mr.">Mr.</option>
+                    <option value="Ms.">Ms.</option>
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Official Document Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={approvalTitle}
+                    onChange={(e) => setApprovalTitle(e.target.value)}
+                    placeholder="e.g. OFFICIAL INTERNSHIP OFFER LETTER"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="text-[11px] font-bold text-slate-700 block mb-1">
                   Technology / Track *
@@ -867,13 +1079,35 @@ export default function AdminDocumentsPage() {
                 </div>
               </div>
 
+              {/* Editable Formatted Body Preview */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-700">
+                    Formatted Letter Body Preview (Editable before Approval)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleApprovalFormatChange(approvalTemplateKey)}
+                    className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    ↻ Regenerate from Format
+                  </button>
+                </div>
+                <textarea
+                  rows={5}
+                  value={approvalLetterBody}
+                  onChange={(e) => setApprovalLetterBody(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
               <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 space-y-1">
                 <p className="font-bold flex items-center gap-1.5 text-emerald-950">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                   Official Endorsement &amp; Letterhead Release
                 </p>
                 <p className="text-[10.5px] leading-relaxed text-emerald-800">
-                  Signatory: <strong>Akash Padhiyar (CEO, Akash Technolabs)</strong>. Upon confirmation, the letter status will become <strong>APPROVED &amp; ISSUED</strong>, and the student will immediately be able to preview and download the official signed PDF in their portal.
+                  Signatory: <strong>Akash Padhiyar (CEO, Akash Technolabs)</strong>. Upon confirmation, the letter will be issued using the selected format and unlocked for the student.
                 </p>
               </div>
             </div>

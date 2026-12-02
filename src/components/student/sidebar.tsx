@@ -58,7 +58,7 @@ export function StudentSidebar() {
     {
       title: "ACADEMICS & LEARNING",
       items: [
-        { label: "Learning Center", href: "/student/learning", icon: BookOpen },
+        { label: "Notes & Subject Materials", href: "/student/learning", icon: BookOpen },
         { label: "Assessments & Tests", href: "/student/assessments", icon: Award },
         { label: "Academic Calendar", href: "/student/calendar", icon: Calendar },
         { label: "Browse Programs", href: "/student/programs", icon: GraduationCap },

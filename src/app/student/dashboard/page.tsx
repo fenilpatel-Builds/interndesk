@@ -402,7 +402,17 @@ export default function StudentDashboardPage() {
             <Card className="p-5 rounded-2xl bg-white border-slate-200/90 shadow-xs">
               <h3 className="text-sm font-bold text-slate-900 mb-3">Quick Actions</h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link href="/student/learning">
+                  <Button
+                    variant="outline"
+                    className="w-full text-xs font-bold border-slate-200 hover:border-indigo-400 hover:text-indigo-700 hover:bg-indigo-50/50 py-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Notes &amp; Materials</span>
+                  </Button>
+                </Link>
+
                 <Link href="/student/activities">
                   <Button
                     variant="outline"
@@ -423,13 +433,13 @@ export default function StudentDashboardPage() {
                   </Button>
                 </Link>
 
-                <Link href="/student/reports">
+                <Link href="/student/tasks">
                   <Button
                     variant="outline"
                     className="w-full text-xs font-bold border-slate-200 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50/50 py-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>View Reports</span>
+                    <span>Tasks &amp; History</span>
                   </Button>
                 </Link>
               </div>

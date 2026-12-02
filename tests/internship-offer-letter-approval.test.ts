@@ -160,5 +160,43 @@ describe("Internship Offer Letter Custom Track, Date Selection & Admin Approval 
     // Clean up
     documentStore.deleteDocumentsForStudent("hellyleuva.29@gmail.com");
   });
+
+  it("allows Administrator to change letter format, template, university preset, salutation, and title at approval time", () => {
+    const requestedDoc = documentStore.requestOneTimeInternshipLetter({
+      studentEmail,
+      studentName,
+      salutation: "Mr.",
+      technology: "Full-Stack Web Development",
+      commencementDate: "1st July 2026",
+      continueUntilDate: "31st December 2026",
+      documentType: "OFFER_LETTER",
+      immediateApproval: false,
+    });
+
+    const approvedWithFormatChange = documentStore.approveDocument(
+      requestedDoc.id,
+      "Akash Padhiyar",
+      {
+        templateType: "JOINING_CONFIRMATION",
+        documentType: "JOINING_LETTER",
+        title: "INTERNSHIP JOINING CONFIRMATION LETTER",
+        salutation: "Ms.",
+        university: "GTU",
+        technology: "AI & Machine Learning",
+        commencementDate: "5th July 2026",
+        continueUntilDate: "31st December 2026",
+      }
+    );
+
+    expect(approvedWithFormatChange).not.toBeNull();
+    expect(approvedWithFormatChange?.status).toBe("ISSUED");
+    expect(approvedWithFormatChange?.template_type).toBe("JOINING_CONFIRMATION");
+    expect(approvedWithFormatChange?.document_type).toBe("JOINING_LETTER");
+    expect(approvedWithFormatChange?.title).toBe("INTERNSHIP JOINING CONFIRMATION LETTER");
+    expect(approvedWithFormatChange?.template_data.salutation).toBe("Ms.");
+    expect(approvedWithFormatChange?.recipient_name).toBe("Ms. Akshat Nayak");
+    expect(approvedWithFormatChange?.template_data.university).toBe("GTU");
+    expect(approvedWithFormatChange?.description_content).toContain("Gujarat Technological University (GTU)");
+  });
 });
 

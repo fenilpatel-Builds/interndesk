@@ -86,6 +86,14 @@ const SEARCH_DATABASE: SearchItem[] = [
 
   // Learning
   {
+    id: "l0",
+    title: "Notes & Subject Materials Library (PPT, PDF, Notes)",
+    category: "LEARNING",
+    description: "Download instructor PPT slides, PDF guides, and written study notes",
+    href: "/student/learning",
+    badge: "Materials",
+  },
+  {
     id: "l1",
     title: "Next.js 16 App Router & Server Components Guide",
     category: "LEARNING",

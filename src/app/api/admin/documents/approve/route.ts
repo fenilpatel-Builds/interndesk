@@ -36,7 +36,19 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { documentId, adminName, technology, commencementDate, continueUntilDate } = body;
+    const {
+      documentId,
+      adminName,
+      technology,
+      commencementDate,
+      continueUntilDate,
+      templateType,
+      documentType,
+      title,
+      salutation,
+      university,
+      customDescription,
+    } = body;
 
     if (!documentId) {
       return NextResponse.json(
@@ -53,6 +65,12 @@ export async function POST(req: NextRequest) {
         technology,
         commencementDate,
         continueUntilDate,
+        templateType,
+        documentType,
+        title,
+        salutation,
+        university,
+        customDescription,
       }
     );
 

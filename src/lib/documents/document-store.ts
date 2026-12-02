@@ -502,6 +502,12 @@ export class DocumentStore {
       technology?: string;
       commencementDate?: string;
       continueUntilDate?: string;
+      templateType?: string;
+      documentType?: string;
+      title?: string;
+      salutation?: "Mr." | "Ms.";
+      university?: string;
+      customDescription?: string;
     }
   ): OfficialOfferLetter | null {
     this.docs = loadFromDisk();
@@ -524,6 +530,27 @@ export class DocumentStore {
     doc.approved_by = adminName;
     doc.approved_at = new Date().toISOString();
 
+    if (updates?.templateType) {
+      doc.template_type = updates.templateType;
+    }
+    if (updates?.documentType) {
+      doc.document_type = updates.documentType;
+    }
+    if (updates?.title?.trim()) {
+      doc.title = updates.title.trim();
+    }
+    if (updates?.salutation) {
+      const cleanStudent = (doc.template_data?.student_name || doc.recipient_name || "")
+        .replace(/^(Mr\.|Ms\.)\s*/i, "")
+        .trim();
+      doc.template_data.salutation = updates.salutation;
+      if (cleanStudent) {
+        doc.recipient_name = `${updates.salutation} ${cleanStudent}`;
+      }
+    }
+    if (updates?.university !== undefined) {
+      doc.template_data.university = updates.university;
+    }
     if (updates?.technology) {
       doc.template_data.technology = updates.technology;
       doc.template_data.program_or_track = `${updates.technology} technology`;
@@ -539,12 +566,22 @@ export class DocumentStore {
       doc.template_data.validity = "Active / Verified Credential";
     }
 
-    // Refresh description content if it was a 1-line stub or if dates/technology were verified
+    // Refresh description content if customDescription was passed, or if format/dates/technology changed
     const isOneLineStub =
       !doc.description_content ||
       (!doc.description_content.includes("\n\n") && doc.description_content.length < 220);
 
-    if (isOneLineStub || updates?.technology || updates?.commencementDate || updates?.continueUntilDate) {
+    if (updates?.customDescription && updates.customDescription.trim().length > 0) {
+      doc.description_content = updates.customDescription.trim();
+    } else if (
+      isOneLineStub ||
+      updates?.technology ||
+      updates?.commencementDate ||
+      updates?.continueUntilDate ||
+      updates?.templateType ||
+      updates?.salutation ||
+      updates?.university !== undefined
+    ) {
       const sal = doc.template_data?.salutation || (doc.recipient_name?.startsWith("Ms.") ? "Ms." : "Mr.");
       const cleanName = (doc.template_data?.student_name || doc.recipient_name || "").replace(/^(Mr\.|Ms\.)\s*/i, "").trim();
       const tech = updates?.technology || doc.template_data?.technology || "AI/ML";
