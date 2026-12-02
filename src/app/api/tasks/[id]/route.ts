@@ -1,8 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
-import { taskStore } from "@/lib/tasks/task-store";
+import {
+  expandEquivalentEmails,
+  syncTaskMutationToSupabase,
+  syncTasksWithSupabase,
+  taskStore,
+} from "@/lib/tasks/task-store";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
+
+function isSessionAdmin(email?: string, role?: string): boolean {
+  return Boolean(
+    isUserAdmin(email) ||
+      role === "ORG_ADMIN" ||
+      role === "ADMIN" ||
+      role === "SUPER_ADMIN" ||
+      role === "ORG_OWNER" ||
+      role === "HR_COORDINATOR" ||
+      role === "TRAINER_MENTOR"
+  );
+}
 
 export async function PATCH(
   req: NextRequest,
@@ -20,25 +37,24 @@ export async function PATCH(
     const session = safeParseSession(token);
     const body = await req.json();
 
+    await syncTasksWithSupabase();
     const task = taskStore.getById(id);
     if (!task) {
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
     }
 
-    const email = session?.email?.toLowerCase().trim();
-    const isAdmin =
-      isUserAdmin(email) ||
-      session?.role === "SUPER_ADMIN" ||
-      session?.role === "ORG_OWNER" ||
-      session?.role === "HR_COORDINATOR";
-    const isAssignee = email && task.assignedToEmail.toLowerCase().trim() === email;
-    const isGroupMember =
+    const email = (session?.email || req.headers.get("x-user-email") || "").toLowerCase().trim();
+    const equivalentEmails = email ? expandEquivalentEmails(email) : new Set<string>();
+    const isAdmin = isSessionAdmin(email, session?.role);
+    const isAssignee = Boolean(email && equivalentEmails.has(task.assignedToEmail.toLowerCase().trim()));
+    const isGroupMember = Boolean(
       email &&
-      task.isGroupTask &&
-      Array.isArray(task.groupMembers) &&
-      task.groupMembers.some((m) => m.toLowerCase().trim() === email);
+        task.isGroupTask &&
+        Array.isArray(task.groupMembers) &&
+        task.groupMembers.some((m) => equivalentEmails.has(m.toLowerCase().trim()))
+    );
 
-    // Permission check: only assigned student, group member, or admin can update task progress
+    // Permission check: only assigned student, group member, or admin can update task progress/notes
     if (!isAdmin && !isAssignee && !isGroupMember) {
       return NextResponse.json(
         { error: "Access Denied: You do not have permission to modify this task." },
@@ -50,7 +66,19 @@ export async function PATCH(
       progress: body.progress,
       status: body.status,
       completionNotes: body.completionNotes,
+      submissionDetails: body.submissionDetails,
+      deliverableLinks: body.deliverableLinks,
+      referenceLinks: isAdmin ? body.referenceLinks : undefined,
+      noteMessage: body.noteMessage,
+      newLinks: body.newLinks,
+      actorName: session?.name || (isAdmin ? "Akash Technolabs Admin" : task.assignedToName),
+      actorEmail: email || task.assignedToEmail,
+      actorRole: isAdmin ? "ADMIN" : "STUDENT",
     });
+
+    if (updated) {
+      await syncTaskMutationToSupabase("UPSERT", updated);
+    }
 
     return NextResponse.json({
       success: true,
@@ -76,12 +104,8 @@ export async function DELETE(
       cookieStore.get("akash_user")?.value;
 
     const session = safeParseSession(token);
-    const email = session?.email?.toLowerCase().trim();
-    const isAdmin =
-      isUserAdmin(email) ||
-      session?.role === "SUPER_ADMIN" ||
-      session?.role === "ORG_OWNER" ||
-      session?.role === "HR_COORDINATOR";
+    const email = (session?.email || req.headers.get("x-user-email") || "").toLowerCase().trim();
+    const isAdmin = isSessionAdmin(email, session?.role);
 
     if (!isAdmin) {
       return NextResponse.json(
@@ -90,7 +114,11 @@ export async function DELETE(
       );
     }
 
+    await syncTasksWithSupabase();
     const ok = taskStore.deleteTask(id);
+    if (ok) {
+      await syncTaskMutationToSupabase("DELETE", id);
+    }
     return NextResponse.json({ success: ok });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to delete task";

@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
-import { taskStore } from "@/lib/tasks/task-store";
+import {
+  syncTaskMutationToSupabase,
+  syncTasksWithSupabase,
+  taskStore,
+} from "@/lib/tasks/task-store";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
+
+function isSessionAdmin(email?: string, role?: string): boolean {
+  return Boolean(
+    isUserAdmin(email) ||
+      role === "ORG_ADMIN" ||
+      role === "ADMIN" ||
+      role === "SUPER_ADMIN" ||
+      role === "ORG_OWNER" ||
+      role === "HR_COORDINATOR" ||
+      role === "TRAINER_MENTOR"
+  );
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,14 +32,22 @@ export async function GET(req: NextRequest) {
     const session = safeParseSession(token);
     const searchParams = req.nextUrl.searchParams;
     const queryEmail = searchParams.get("email");
+    const headerEmail = req.headers.get("x-user-email");
 
-    const email = queryEmail || session?.email;
+    const sessionIsAdmin = isSessionAdmin(session?.email, session?.role);
+    // Students can only query their own tasks; admins may inspect all tasks or filter
+    const email = session
+      ? sessionIsAdmin
+        ? queryEmail || session.email
+        : session.email
+      : headerEmail || queryEmail;
     const role = session?.role || "STUDENT";
 
     if (!email) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
+    await syncTasksWithSupabase();
     const tasks = taskStore.getTasksForUser(email, role);
 
     return NextResponse.json({
@@ -48,12 +72,8 @@ export async function POST(req: NextRequest) {
     const session = safeParseSession(token);
     const body = await req.json();
 
-    const creatorEmail = session?.email || body.creatorEmail;
-    const isAdmin =
-      isUserAdmin(creatorEmail) ||
-      session?.role === "SUPER_ADMIN" ||
-      session?.role === "ORG_OWNER" ||
-      session?.role === "HR_COORDINATOR";
+    const creatorEmail = session?.email || req.headers.get("x-user-email") || body.creatorEmail;
+    const isAdmin = isSessionAdmin(creatorEmail, session?.role);
 
     if (!isAdmin) {
       return NextResponse.json(
@@ -69,6 +89,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await syncTasksWithSupabase();
     const newTask = taskStore.createTask({
       title: body.title,
       description: body.description || "",
@@ -80,8 +101,13 @@ export async function POST(req: NextRequest) {
       isGroupTask: Boolean(body.isGroupTask),
       groupName: body.groupName,
       groupMembers: body.groupMembers,
+      referenceLinks: Array.isArray(body.referenceLinks) ? body.referenceLinks : undefined,
+      initialNote: body.initialNote,
       createdBy: session?.name ? `${session.name} (Admin)` : "Akash Technolabs Admin",
+      createdByEmail: creatorEmail,
     });
+
+    await syncTaskMutationToSupabase("UPSERT", newTask);
 
     return NextResponse.json({
       success: true,

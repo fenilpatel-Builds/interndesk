@@ -4,7 +4,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { AdminTopbar } from "@/components/admin/topbar";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import {
   Plus,
   Users,
@@ -13,14 +12,19 @@ import {
   Clock,
   Sparkles,
   Search,
-  Filter,
-  Layers,
-  Calendar,
   AlertTriangle,
   Loader2,
   Trash2,
+  MessageSquare,
+  Link2,
+  ExternalLink,
+  History,
+  Send,
+  KeyRound,
+  Eye,
+  X,
 } from "lucide-react";
-import { TaskItem } from "@/lib/tasks/task-store";
+import type { TaskItem } from "@/lib/tasks/task-store";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 
 interface StudentOption {
@@ -48,9 +52,15 @@ export default function AdminTasksPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskItem["priority"]>("MEDIUM");
-  const [dueAt, setDueAt] = useState("2026-11-25");
+  const [dueAt, setDueAt] = useState(() => {
+    const d = new Date(Date.now() + 7 * 86400000);
+    return d.toISOString().split("T")[0];
+  });
   const [technology, setTechnology] = useState("AI & Full Stack");
   const [assignmentType, setAssignmentType] = useState<"INDIVIDUAL" | "GROUP">("INDIVIDUAL");
+  const [initialNote, setInitialNote] = useState("");
+  const [refLinkInput, setRefLinkInput] = useState("");
+  const [referenceLinks, setReferenceLinks] = useState<string[]>([]);
 
   // Individual selection
   const [selectedStudentEmail, setSelectedStudentEmail] = useState("");
@@ -58,6 +68,13 @@ export default function AdminTasksPage() {
   // Group selection
   const [groupName, setGroupName] = useState("Akash Capstone Project Group");
   const [selectedGroupEmails, setSelectedGroupEmails] = useState<string[]>([]);
+
+  // Task Inspector / Notes / History Modal State
+  const [inspectTask, setInspectTask] = useState<TaskItem | null>(null);
+  const [replyNote, setReplyNote] = useState("");
+  const [replyLinkInput, setReplyLinkInput] = useState("");
+  const [replyStatus, setReplyStatus] = useState<TaskItem["status"]>("IN_PROGRESS");
+  const [isSendingReply, setIsSendingReply] = useState(false);
 
   const fetchTasksAndStudents = async () => {
     setLoading(true);
@@ -95,6 +112,15 @@ export default function AdminTasksPage() {
     fetchTasksAndStudents();
   }, []);
 
+  const handleAddCreateRefLink = () => {
+    const clean = refLinkInput.trim();
+    if (!clean) return;
+    if (!referenceLinks.includes(clean)) {
+      setReferenceLinks((prev) => [...prev, clean]);
+    }
+    setRefLinkInput("");
+  };
+
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -110,6 +136,10 @@ export default function AdminTasksPage() {
       return;
     }
 
+    const finalRefLinks = refLinkInput.trim()
+      ? Array.from(new Set([...referenceLinks, refLinkInput.trim()]))
+      : referenceLinks;
+
     setIsSubmitting(true);
     setFormError(null);
 
@@ -122,22 +152,33 @@ export default function AdminTasksPage() {
           description: description.trim(),
           priority,
           dueAt,
-          technology,
+          technology: technology.trim() || "AI & Full Stack",
           assignedToEmail: assignmentType === "GROUP" ? selectedGroupEmails[0] : selectedStudentEmail,
-          assignedToName: assignmentType === "GROUP" ? `${groupName} (Team Lead: ${assignedName})` : assignedName,
+          assignedToName:
+            assignmentType === "GROUP"
+              ? `${groupName} (Team Lead: ${
+                  students.find((s) => s.email === selectedGroupEmails[0])?.name ||
+                  selectedGroupEmails[0].split("@")[0]
+                })`
+              : assignedName,
           isGroupTask: assignmentType === "GROUP",
           groupName: assignmentType === "GROUP" ? groupName : undefined,
           groupMembers: assignmentType === "GROUP" ? selectedGroupEmails : undefined,
+          referenceLinks: finalRefLinks,
+          initialNote: initialNote.trim() || undefined,
         }),
       });
 
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.task) {
-          setTasks([data.task, ...tasks]);
+          setTasks((prev) => [data.task, ...prev]);
           setCreateModalOpen(false);
           setTitle("");
           setDescription("");
+          setInitialNote("");
+          setReferenceLinks([]);
+          setRefLinkInput("");
         }
       } else {
         const errData = await res.json();
@@ -147,6 +188,61 @@ export default function AdminTasksPage() {
       setFormError("Network error while creating task.");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleOpenInspector = (task: TaskItem) => {
+    setInspectTask(task);
+    setReplyNote("");
+    setReplyLinkInput("");
+    setReplyStatus(task.status);
+  };
+
+  const handleSendAdminUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectTask) return;
+    if (!replyNote.trim() && !replyLinkInput.trim() && replyStatus === inspectTask.status) {
+      return;
+    }
+
+    setIsSendingReply(true);
+    try {
+      const newLinks = replyLinkInput.trim() ? [replyLinkInput.trim()] : [];
+      const res = await fetch(`/api/tasks/${encodeURIComponent(inspectTask.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: replyStatus,
+          noteMessage: replyNote.trim() || undefined,
+          newLinks: newLinks.length > 0 ? newLinks : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.task) {
+        setTasks((prev) => prev.map((t) => (t.id === data.task.id ? data.task : t)));
+        setInspectTask(data.task);
+        setReplyNote("");
+        setReplyLinkInput("");
+      }
+    } catch (err) {
+      console.error("Failed to send admin task update:", err);
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleDeleteTask = async (task: TaskItem) => {
+    if (!confirm(`Delete task "${task.title}"?`)) return;
+    try {
+      const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setTasks((prev) => prev.filter((t) => t.id !== task.id));
+        if (inspectTask?.id === task.id) setInspectTask(null);
+      }
+    } catch (err) {
+      console.error("Failed to delete task:", err);
     }
   };
 
@@ -171,7 +267,8 @@ export default function AdminTasksPage() {
           t.title.toLowerCase().includes(q) ||
           t.assignedToName.toLowerCase().includes(q) ||
           t.assignedToEmail.toLowerCase().includes(q) ||
-          (t.groupName && t.groupName.toLowerCase().includes(q))
+          (t.groupName && t.groupName.toLowerCase().includes(q)) ||
+          (t.groupMembers && t.groupMembers.some((m) => m.toLowerCase().includes(q)))
         );
       }
       return true;
@@ -191,6 +288,12 @@ export default function AdminTasksPage() {
     currentPage * pageSize
   );
 
+  const studentNameForEmail = (email: string) => {
+    const clean = email.toLowerCase().trim();
+    const match = students.find((s) => s.email.toLowerCase().trim() === clean);
+    return match?.name || email;
+  };
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50/50">
       <AdminTopbar title="Project Task Assignment & Group Tracker" />
@@ -207,7 +310,7 @@ export default function AdminTasksPage() {
               Internship Task &amp; Group Project Management
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Assign targeted technical tasks to individual students or collaborative groups with private visibility and live completion progress.
+              Assign individual or group tasks with reference links, review student credentials/deliverables, and exchange real-time notes.
             </p>
           </div>
 
@@ -284,101 +387,150 @@ export default function AdminTasksPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50/80 text-slate-500 uppercase font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="px-6 py-3.5">Task Details</th>
+                    <th className="px-6 py-3.5">Task Details &amp; Submissions</th>
                     <th className="px-4 py-3.5">Assignment &amp; Scoping</th>
                     <th className="px-4 py-3.5">Completion Progress</th>
                     <th className="px-4 py-3.5">Priority</th>
                     <th className="px-4 py-3.5">Due Date</th>
-                    <th className="px-6 py-3.5 text-right">Status</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-6 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedTasks.map((t) => (
-                    <tr key={t.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="px-6 py-4">
-                        <p className="font-bold text-slate-900 text-sm">{t.title}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 max-w-sm">
-                          {t.description}
-                        </p>
-                        <span className="inline-block mt-1 text-[10px] font-mono text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
-                          {t.technology}
-                        </span>
-                      </td>
+                  {paginatedTasks.map((t) => {
+                    const linksCount = t.deliverableLinks?.length || 0;
+                    const historyCount = t.history?.length || 0;
+                    const hasSubmission = Boolean(t.completionNotes || t.submissionDetails || linksCount > 0);
+                    return (
+                      <tr key={t.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="px-6 py-4">
+                          <p className="font-bold text-slate-900 text-sm">{t.title}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 max-w-sm">
+                            {t.description}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <span className="inline-block text-[10px] font-mono text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
+                              {t.technology}
+                            </span>
+                            {hasSubmission && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                <KeyRound className="w-2.5 h-2.5" />
+                                Deliverable / Notes
+                              </span>
+                            )}
+                            {linksCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                                <Link2 className="w-2.5 h-2.5" />
+                                {linksCount} {linksCount === 1 ? "Link" : "Links"}
+                              </span>
+                            )}
+                            {historyCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                                <History className="w-2.5 h-2.5" />
+                                {historyCount} Updates
+                              </span>
+                            )}
+                          </div>
+                        </td>
 
-                      <td className="px-4 py-4">
-                        {t.isGroupTask ? (
+                        <td className="px-4 py-4">
+                          {t.isGroupTask ? (
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                <Users className="w-3 h-3 text-purple-600" />
+                                <span>Group: {t.groupName}</span>
+                              </span>
+                              <p className="text-[10px] text-slate-500 pl-1 max-w-[200px] truncate">
+                                {(t.groupMembers || []).map(studentNameForEmail).join(", ")}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                <User className="w-3 h-3 text-blue-600" />
+                                <span>Private: {t.assignedToName}</span>
+                              </span>
+                              <p className="text-[10px] text-slate-400 pl-1">{t.assignedToEmail}</p>
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-4 min-w-[140px]">
                           <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                              <Users className="w-3 h-3 text-purple-600" />
-                              <span>Group Project: {t.groupName}</span>
-                            </span>
-                            <p className="text-[10px] text-slate-400 pl-1">
-                              {t.groupMembers?.length || 2} Collaborators enrolled
-                            </p>
+                            <div className="flex justify-between text-[11px] font-bold">
+                              <span className="text-slate-700">{t.progress}%</span>
+                              <span className={t.progress === 100 ? "text-emerald-600" : "text-blue-600"}>
+                                {t.progress === 100 ? "Finished ✓" : "In Flight"}
+                              </span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  t.progress === 100 ? "bg-emerald-500" : "bg-blue-600"
+                                }`}
+                                style={{ width: `${t.progress}%` }}
+                              />
+                            </div>
                           </div>
-                        ) : (
-                          <div className="space-y-0.5">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              <User className="w-3 h-3 text-blue-600" />
-                              <span>Private: {t.assignedToName}</span>
-                            </span>
-                            <p className="text-[10px] text-slate-400 pl-1">{t.assignedToEmail}</p>
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              t.priority === "URGENT"
+                                ? "bg-red-50 text-red-700 border border-red-200"
+                                : t.priority === "HIGH"
+                                ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {t.priority}
+                          </span>
+                        </td>
+
+                        <td className="px-4 py-4 font-mono text-[11px] font-semibold text-slate-700">
+                          {t.dueAt}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                              t.status === "COMPLETED"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : t.status === "IN_PROGRESS"
+                                ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {t.status === "COMPLETED" ? "Completed" : t.status === "IN_PROGRESS" ? "In Progress" : "Pending"}
+                          </span>
+                        </td>
+
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenInspector(t)}
+                              className="h-8 px-2.5 rounded-lg text-[11px] font-bold border-slate-200 hover:bg-blue-50 hover:text-blue-700 cursor-pointer flex items-center gap-1"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>History &amp; Notes</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDeleteTask(t)}
+                              className="h-8 px-2 rounded-lg text-rose-600 border-rose-200 hover:bg-rose-50 cursor-pointer"
+                              title="Delete task"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
                           </div>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-4 min-w-[150px]">
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[11px] font-bold">
-                            <span className="text-slate-700">{t.progress}% Complete</span>
-                            <span className={t.progress === 100 ? "text-emerald-600" : "text-blue-600"}>
-                              {t.progress === 100 ? "Finished ✓" : "In Flight"}
-                            </span>
-                          </div>
-                          <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                t.progress === 100 ? "bg-emerald-500" : "bg-blue-600"
-                              }`}
-                              style={{ width: `${t.progress}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            t.priority === "URGENT"
-                              ? "bg-red-50 text-red-700 border border-red-200"
-                              : t.priority === "HIGH"
-                              ? "bg-amber-50 text-amber-700 border border-amber-200"
-                              : "bg-slate-100 text-slate-700"
-                          }`}
-                        >
-                          {t.priority}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-4 font-mono text-[11px] font-semibold text-slate-700">
-                        {t.dueAt}
-                      </td>
-
-                      <td className="px-6 py-4 text-right">
-                        <span
-                          className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            t.status === "COMPLETED"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : t.status === "IN_PROGRESS"
-                              ? "bg-blue-50 text-blue-700 border border-blue-200"
-                              : "bg-slate-100 text-slate-600"
-                          }`}
-                        >
-                          {t.status === "COMPLETED" ? "Completed" : t.status === "IN_PROGRESS" ? "In Progress" : "Pending"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -460,7 +612,7 @@ export default function AdminTasksPage() {
                 {assignmentType === "INDIVIDUAL" ? (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Assign to Student / Employee *
+                      Assign to Student / Intern *
                     </label>
                     <select
                       value={selectedStudentEmail}
@@ -474,11 +626,10 @@ export default function AdminTasksPage() {
                       ))}
                     </select>
                     <p className="text-[10px] text-slate-400 mt-1">
-                      🔒 Only this student will see this task in their personal dashboard.
+                      Only this student and admins can view and update this task.
                     </p>
                   </div>
                 ) : (
-                  /* Group Selection */
                   <div className="space-y-3 p-3 rounded-2xl bg-purple-50/50 border border-purple-200">
                     <div>
                       <label className="block text-xs font-bold text-purple-900 mb-1">
@@ -526,7 +677,19 @@ export default function AdminTasksPage() {
                     required
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Implement Supabase Auth with Row Level Security"
+                    placeholder="e.g. Build User Dashboard & Deploy to Vercel"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-medium"
+                  />
+                </div>
+
+                {/* Technology */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Technology / Domain</label>
+                  <input
+                    type="text"
+                    value={technology}
+                    onChange={(e) => setTechnology(e.target.value)}
+                    placeholder="e.g. Next.js, Supabase, Python"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-medium"
                   />
                 </div>
@@ -538,9 +701,62 @@ export default function AdminTasksPage() {
                     rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Provide specific technical instructions and acceptance criteria..."
+                    placeholder="Provide specific technical instructions and deliverables expected..."
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-medium"
                   />
+                </div>
+
+                {/* Initial Note & Reference Links */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Initial Note / Instructions (Optional)</label>
+                  <input
+                    type="text"
+                    value={initialNote}
+                    onChange={(e) => setInitialNote(e.target.value)}
+                    placeholder="e.g. Please submit demo login credentials and GitHub PR link when finished."
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Attach Reference Links (Figma, GitHub, Docs)</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={refLinkInput}
+                      onChange={(e) => setRefLinkInput(e.target.value)}
+                      placeholder="https://..."
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 font-medium"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleAddCreateRefLink}
+                      className="rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      + Add Link
+                    </Button>
+                  </div>
+                  {referenceLinks.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {referenceLinks.map((lnk) => (
+                        <span
+                          key={lnk}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-mono"
+                        >
+                          <span className="max-w-[220px] truncate">{lnk}</span>
+                          <button
+                            type="button"
+                            onClick={() => setReferenceLinks((p) => p.filter((x) => x !== lnk))}
+                            className="text-blue-500 hover:text-red-600 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Due Date & Priority */}
@@ -586,6 +802,222 @@ export default function AdminTasksPage() {
                     className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold text-xs px-5 rounded-xl cursor-pointer"
                   >
                     {isSubmitting ? "Assigning..." : "Assign Task →"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Inspect Task History, Student Deliverables/Credentials, Links & Admin Reply Notes */}
+        {inspectTask && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                        inspectTask.isGroupTask
+                          ? "bg-purple-50 text-purple-700 border-purple-200"
+                          : "bg-blue-50 text-blue-700 border-blue-200"
+                      }`}
+                    >
+                      {inspectTask.isGroupTask ? <Users className="w-3 h-3" /> : <User className="w-3 h-3" />}
+                      {inspectTask.isGroupTask ? `Group: ${inspectTask.groupName}` : `Private: ${inspectTask.assignedToName}`}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {inspectTask.progress}% • {inspectTask.status}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-black text-slate-900 mt-1.5">{inspectTask.title}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Tech: {inspectTask.technology} • Due: {inspectTask.dueAt}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectTask(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Description & Group Members */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2">
+                <p className="leading-relaxed">{inspectTask.description}</p>
+                {inspectTask.isGroupTask && Array.isArray(inspectTask.groupMembers) && (
+                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Group Members:</span>
+                    {inspectTask.groupMembers.map((m) => (
+                      <span key={m} className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-700">
+                        {studentNameForEmail(m)} ({m})
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {inspectTask.referenceLinks && inspectTask.referenceLinks.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Admin Reference Links:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectTask.referenceLinks.map((lnk) => (
+                        <a
+                          key={lnk}
+                          href={lnk}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span className="max-w-[260px] truncate">{lnk}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Student Deliverables, Credentials & Pasted Links */}
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5 text-xs">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-900">
+                  <KeyRound className="w-4 h-4 text-emerald-600" />
+                  <span>Student Submission, Credentials &amp; Deliverable Links</span>
+                </div>
+                {inspectTask.submissionDetails || inspectTask.completionNotes ? (
+                  <div className="space-y-1.5">
+                    {inspectTask.submissionDetails && (
+                      <pre className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] text-slate-800 whitespace-pre-wrap font-mono">
+                        {inspectTask.submissionDetails}
+                      </pre>
+                    )}
+                    {inspectTask.completionNotes && inspectTask.completionNotes !== inspectTask.submissionDetails && (
+                      <p className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] text-slate-700">
+                        {inspectTask.completionNotes}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-emerald-800/80">No completion notes or credentials submitted yet.</p>
+                )}
+
+                {inspectTask.deliverableLinks && inspectTask.deliverableLinks.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-emerald-800 block">Submitted Links:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectTask.deliverableLinks.map((lnk) => (
+                        <a
+                          key={lnk}
+                          href={lnk}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-blue-700 border border-emerald-300 text-[11px] font-semibold hover:bg-blue-50"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span className="max-w-[280px] truncate">{lnk}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Chronological Task History & Updates Thread */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5" />
+                  <span>Task History &amp; Notes Timeline ({inspectTask.history?.length || 0})</span>
+                </h4>
+                <div className="space-y-2 max-h-52 overflow-y-auto p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                  {!inspectTask.history || inspectTask.history.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 text-center py-2">No history entries recorded yet.</p>
+                  ) : (
+                    inspectTask.history.map((h) => (
+                      <div key={h.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                                h.actorRole === "ADMIN"
+                                  ? "bg-red-50 text-[#E52329] border border-red-200"
+                                  : "bg-blue-50 text-blue-700 border border-blue-200"
+                              }`}
+                            >
+                              {h.actorRole}
+                            </span>
+                            <span className="font-bold text-slate-900">{h.actorName}</span>
+                            <span className="text-[10px] font-mono text-slate-400">{h.action}</span>
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            {new Date(h.timestamp).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-700 whitespace-pre-wrap">{h.message}</p>
+                        {h.links && h.links.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {h.links.map((lnk) => (
+                              <a
+                                key={lnk}
+                                href={lnk}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[10px] text-blue-600 hover:underline font-mono"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" />
+                                {lnk}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Admin Send Note / Feedback / Status Update Form */}
+              <form onSubmit={handleSendAdminUpdate} className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+                    Send Admin Note / Feedback / Link to {inspectTask.isGroupTask ? "Group" : "Student"}
+                  </span>
+                  <select
+                    value={replyStatus}
+                    onChange={(e) => setReplyStatus(e.target.value as TaskItem["status"])}
+                    className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-blue-300 bg-white"
+                  >
+                    <option value="PENDING">Pending</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="OVERDUE">Overdue</option>
+                  </select>
+                </div>
+
+                <textarea
+                  rows={2}
+                  value={replyNote}
+                  onChange={(e) => setReplyNote(e.target.value)}
+                  placeholder="Write feedback, credentials, review comments, or next steps for the student/group..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={replyLinkInput}
+                    onChange={(e) => setReplyLinkInput(e.target.value)}
+                    placeholder="Optional reference link (https://...)"
+                    className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isSendingReply}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 rounded-xl cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {isSendingReply ? "Sending..." : "Send Note & Update"}
                   </Button>
                 </div>
               </form>
