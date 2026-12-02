@@ -862,7 +862,9 @@ export class DocumentStore {
       technology: string; // "AI/ML"
       descriptionContent?: string;
       university?: string;
+      universityId?: string;
       purpose?: string;
+      documentNumber?: string;
       attachedFile?: { name: string; size?: number; type?: string };
     }
   ): OfficialOfferLetter {
@@ -880,7 +882,11 @@ export class DocumentStore {
       }
     });
     const docCount = Math.max(this.docs.length + 1, maxNum + 1);
-    const documentNumber = `ID-AKT-2026-DOC${docCount.toString().padStart(2, "0")}`;
+    const requestedDocNum = payload.documentNumber?.trim();
+    const documentNumber =
+      requestedDocNum && !this.docs.some((d) => d.document_number === requestedDocNum)
+        ? requestedDocNum
+        : `ID-AKT-2026-DOC${docCount.toString().padStart(2, "0")}`;
     const verificationCode = `VRF-AKT-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
     const docId = `doc-akt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -915,7 +921,8 @@ export class DocumentStore {
         commencementDate: payload.commencementDate.trim(),
         continueUntilDate: payload.continueUntilDate.trim(),
         letterDate: payload.letterDate.trim(),
-        universityId: payload.university,
+        universityId: payload.universityId || payload.university,
+        customUniversity: payload.university,
         purpose: payload.purpose,
         signatoryName: "Akash Padhiyar",
         signatoryRole: "CEO",

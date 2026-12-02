@@ -8,6 +8,7 @@ import {
 } from "./akash-pdf-generator";
 import {
   LETTER_TEMPLATES,
+  UNIVERSITY_PRESETS,
   LetterTemplateKey,
   generateLetterContent,
 } from "./letter-templates";
@@ -25,17 +26,47 @@ export interface CandidateLetterRow {
   university?: string;
   stipend?: string;
   documentNumber?: string;
+  letterDate?: string;
+  purpose?: string;
 }
 
 export interface BulkGenerationOptions {
   templateKey: LetterTemplateKey | string;
   letterDate: string;
   customDescriptionTemplate?: string;
+  individualCustomDescriptions?: Record<string, string>;
+  individualCustomTitles?: Record<string, string>;
   title?: string;
   signatoryName?: string;
   signatoryRole?: string;
   universityId?: string;
+  purpose?: string;
   saveToRegistry?: boolean;
+}
+
+export function resolveUniversityPresetId(collegeOrUni?: string): string {
+  const col = (collegeOrUni || "").trim().toLowerCase();
+  if (!col) return "STANDARD";
+  if (col.includes("gtu") || col.includes("technological")) return "GTU";
+  if (col.includes("silver") || col.includes("sou")) return "SOU";
+  if (col.includes("gujarat university")) return "GU";
+  if (col.includes("parul")) return "PARUL";
+  if (col.includes("nirma")) return "NIRMA";
+  return "CUSTOM";
+}
+
+export function buildUniversityContextPhrase(universityId?: string, customUniversity?: string): string {
+  const effId =
+    universityId && universityId !== "STANDARD"
+      ? universityId
+      : resolveUniversityPresetId(customUniversity);
+  if (effId === "STANDARD") return "";
+  const preset = UNIVERSITY_PRESETS.find((u) => u.id === effId);
+  if (preset?.contextPhrase) return preset.contextPhrase;
+  if (customUniversity?.trim()) {
+    return ` for the academic curriculum fulfillment at ${customUniversity.trim()}`;
+  }
+  return "";
 }
 
 /**
@@ -433,8 +464,18 @@ export function parseSingleWorksheet(worksheet: XLSX.WorkSheet): CandidateLetter
       (stipendColIdx >= 0 && matrixRow ? String(matrixRow[stipendColIdx] || "").trim() : "");
 
     const documentNumber =
-      findRowValue(row, ["documentnumber", "docnumber", "id", "refno", "serialno", "srno"]) ||
+      findRowValue(row, ["documentnumber", "docnumber", "refno", "enrollmentno", "rollno", "serialno", "srno", "id"]) ||
       (idColIdx >= 0 && matrixRow ? String(matrixRow[idColIdx] || "").trim() : "");
+
+    // Optional per-row letter date (strict exact header match so start/end dates do not collide)
+    const rawLetterDateKey = Object.keys(row).find((k) => {
+      const ck = cleanHeaderKey(k);
+      return ck === "letterdate" || ck === "issuedate" || ck === "docdate" || ck === "date";
+    });
+    const rawRowLetterDate = rawLetterDateKey ? String(row[rawLetterDateKey] ?? "").trim() : "";
+    const rowLetterDate = rawRowLetterDate ? formatSpreadsheetDate(row[rawLetterDateKey!], "") : "";
+
+    const rowPurpose = findRowValue(row, ["purpose", "activity", "projecttitle"]);
 
     parsedCandidates.push({
       id: `cand_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
@@ -449,6 +490,8 @@ export function parseSingleWorksheet(worksheet: XLSX.WorkSheet): CandidateLetter
       university: college || undefined,
       stipend: stipend || undefined,
       documentNumber: documentNumber || undefined,
+      letterDate: rowLetterDate || undefined,
+      purpose: rowPurpose || undefined,
     });
   });
 
@@ -637,6 +680,91 @@ export function generateSampleCandidateSpreadsheet(): Uint8Array {
 }
 
 /**
+ * Converts a candidate-specific rendered letter body back into a reusable global template
+ * by parameterizing the source candidate's values into {{placeholders}}.
+ */
+export function parameterizeCustomTemplate(
+  renderedText: string,
+  sourceCandidate: CandidateLetterRow,
+  options: {
+    letterDate: string;
+    universityId?: string;
+    customUniversity?: string;
+    signatoryName?: string;
+    signatoryRole?: string;
+  }
+): string {
+  if (!renderedText) return "";
+
+  const cleanName = (sourceCandidate.studentName || "").replace(/^(Mr\.|Ms\.|Mrs\.|Miss)\s*/i, "").trim();
+  const sal = sourceCandidate.salutation || "Mr.";
+  const fullDisplay = `${sal} ${cleanName}`.trim();
+  const uniName = (sourceCandidate.college || sourceCandidate.university || options.customUniversity || "").trim();
+  const uniContext = buildUniversityContextPhrase(options.universityId, uniName).trim();
+
+  const replacementPairs: Array<{ literal: string; token: string }> = [];
+  if (fullDisplay && cleanName.length >= 2) {
+    replacementPairs.push({ literal: fullDisplay, token: "{{student_name}}" });
+  }
+  if (cleanName && cleanName.length >= 2) {
+    replacementPairs.push({ literal: cleanName, token: "{{name}}" });
+  }
+  if (sourceCandidate.internshipPosition?.trim() && sourceCandidate.internshipPosition.trim().length >= 3) {
+    replacementPairs.push({ literal: sourceCandidate.internshipPosition.trim(), token: "{{position}}" });
+  }
+  if (uniContext && uniContext.length >= 8) {
+    replacementPairs.push({ literal: ` ${uniContext}`, token: "{{university_context}}" });
+    replacementPairs.push({ literal: uniContext, token: "{{university_context}}" });
+  }
+  if (uniName && uniName.length >= 3) {
+    replacementPairs.push({ literal: uniName, token: "{{university}}" });
+  }
+  if (sourceCandidate.technology?.trim() && sourceCandidate.technology.trim().length >= 2) {
+    replacementPairs.push({ literal: sourceCandidate.technology.trim(), token: "{{technology}}" });
+  }
+  if (sourceCandidate.commencementDate?.trim() && sourceCandidate.commencementDate.trim().length >= 4) {
+    replacementPairs.push({ literal: sourceCandidate.commencementDate.trim(), token: "{{commencement_date}}" });
+  }
+  if (sourceCandidate.continueUntilDate?.trim() && sourceCandidate.continueUntilDate.trim().length >= 4) {
+    replacementPairs.push({ literal: sourceCandidate.continueUntilDate.trim(), token: "{{continue_until_date}}" });
+  }
+  const effectiveDate = (sourceCandidate.letterDate || options.letterDate || "").trim();
+  if (effectiveDate && effectiveDate.length >= 4 && effectiveDate !== sourceCandidate.commencementDate?.trim()) {
+    replacementPairs.push({ literal: effectiveDate, token: "{{date}}" });
+  }
+  if (sourceCandidate.recipientEmail?.trim() && sourceCandidate.recipientEmail.trim().length >= 5) {
+    replacementPairs.push({ literal: sourceCandidate.recipientEmail.trim(), token: "{{email}}" });
+  }
+  if (sourceCandidate.documentNumber?.trim() && sourceCandidate.documentNumber.trim().length >= 3) {
+    replacementPairs.push({ literal: sourceCandidate.documentNumber.trim(), token: "{{document_number}}" });
+  }
+
+  // Deduplicate literals and sort longest-first so compound strings match before substrings
+  const uniqueMap = new Map<string, string>();
+  for (const pair of replacementPairs.sort((a, b) => b.literal.length - a.literal.length)) {
+    if (!uniqueMap.has(pair.literal)) {
+      uniqueMap.set(pair.literal, pair.token);
+    }
+  }
+
+  if (uniqueMap.size === 0) return renderedText;
+
+  const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const literalPatterns = Array.from(uniqueMap.keys()).map((lit) => {
+    const escaped = escapeRegExp(lit);
+    // Use boundary guards so short values (e.g., "Dev", "AI") never match inside unrelated words
+    return `(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`;
+  });
+
+  // Preserve already-present {{...}} placeholders first
+  const combinedRegex = new RegExp(`(\\{\\{[^}]+\\}\\}|${literalPatterns.join("|")})`, "g");
+  return renderedText.replace(combinedRegex, (matched) => {
+    if (matched.startsWith("{{") && matched.endsWith("}}")) return matched;
+    return uniqueMap.get(matched) ?? matched;
+  });
+}
+
+/**
  * Interpolates custom template placeholders with candidate specific fields.
  */
 export function interpolateCustomTemplate(
@@ -646,9 +774,15 @@ export function interpolateCustomTemplate(
 ): string {
   if (!templateText) return "";
 
+  const effectiveUni = candidate.college || candidate.university || "";
+  const resolvedUniId = effectiveUni ? resolveUniversityPresetId(effectiveUni) : options.universityId || "STANDARD";
+  const uniContext = buildUniversityContextPhrase(resolvedUniId, effectiveUni);
+  const effectiveLetterDate = candidate.letterDate || options.letterDate;
+  const cleanStudentName = candidate.studentName.replace(/^(Mr\.|Ms\.|Mrs\.|Miss)\s*/i, "").trim();
+
   return templateText
-    .replace(/\{\{student_name\}\}/gi, `${candidate.salutation} ${candidate.studentName}`)
-    .replace(/\{\{name\}\}/gi, candidate.studentName)
+    .replace(/\{\{student_name\}\}/gi, `${candidate.salutation} ${cleanStudentName}`)
+    .replace(/\{\{name\}\}/gi, cleanStudentName)
     .replace(/\{\{salutation\}\}/gi, candidate.salutation)
     .replace(/\{\{position\}\}/gi, candidate.internshipPosition)
     .replace(/\{\{technology\}\}/gi, candidate.technology)
@@ -656,9 +790,15 @@ export function interpolateCustomTemplate(
     .replace(/\{\{start_date\}\}/gi, candidate.commencementDate)
     .replace(/\{\{continue_until_date\}\}/gi, candidate.continueUntilDate)
     .replace(/\{\{end_date\}\}/gi, candidate.continueUntilDate)
-    .replace(/\{\{college\}\}/gi, candidate.college || candidate.university || "University")
-    .replace(/\{\{university\}\}/gi, candidate.university || candidate.college || "University")
-    .replace(/\{\{date\}\}/gi, options.letterDate)
+    .replace(/\{\{university_context\}\}/gi, uniContext)
+    .replace(/\{\{college\}\}/gi, effectiveUni || "University")
+    .replace(/\{\{university\}\}/gi, effectiveUni || "University")
+    .replace(/\{\{date\}\}/gi, effectiveLetterDate)
+    .replace(/\{\{letter_date\}\}/gi, effectiveLetterDate)
+    .replace(/\{\{email\}\}/gi, candidate.recipientEmail || "")
+    .replace(/\{\{recipient_email\}\}/gi, candidate.recipientEmail || "")
+    .replace(/\{\{stipend\}\}/gi, candidate.stipend || "Performance-Based")
+    .replace(/\{\{purpose\}\}/gi, candidate.purpose || options.purpose || "Academic Project & Practicum Training")
     .replace(/\{\{signatory_name\}\}/gi, options.signatoryName || "Akash Padhiyar")
     .replace(/\{\{signatory_role\}\}/gi, options.signatoryRole || "CEO")
     .replace(/\{\{document_number\}\}/gi, candidate.documentNumber || "PENDING");
@@ -710,11 +850,15 @@ export async function generateBulkLettersZip(
       });
     }
 
-    // Determine description content: custom template or standard letter template
+    // Determine description content: individual override > global custom template > standard template
     let customDescription: string | undefined = undefined;
     let isCustomEdited = false;
 
-    if (options.customDescriptionTemplate && options.customDescriptionTemplate.trim()) {
+    const individualCustom = options.individualCustomDescriptions?.[candidate.id];
+    if (individualCustom && individualCustom.trim()) {
+      customDescription = interpolateCustomTemplate(individualCustom, candidate, options);
+      isCustomEdited = true;
+    } else if (options.customDescriptionTemplate && options.customDescriptionTemplate.trim()) {
       customDescription = interpolateCustomTemplate(
         options.customDescriptionTemplate,
         candidate,
@@ -723,6 +867,13 @@ export async function generateBulkLettersZip(
       isCustomEdited = true;
     }
 
+    const candidateTitle =
+      options.individualCustomTitles?.[candidate.id] || letterTitle;
+    const candidateUni = candidate.college || candidate.university;
+    const resolvedUniId = candidateUni
+      ? resolveUniversityPresetId(candidateUni)
+      : options.universityId || "STANDARD";
+
     const offerData: OfferLetterData = {
       salutation: candidate.salutation,
       studentName: candidate.studentName,
@@ -730,12 +881,15 @@ export async function generateBulkLettersZip(
       technology: candidate.technology,
       commencementDate: candidate.commencementDate,
       continueUntilDate: candidate.continueUntilDate,
-      letterDate: options.letterDate,
-      title: letterTitle,
+      letterDate: candidate.letterDate || options.letterDate,
+      documentNumber: candidate.documentNumber,
+      title: candidateTitle,
       customDescription,
       isCustomEdited,
       templateType: options.templateKey,
-      customUniversity: candidate.college || candidate.university,
+      universityId: resolvedUniId,
+      customUniversity: candidateUni,
+      purpose: candidate.purpose || options.purpose,
       signatoryName: options.signatoryName || "Akash Padhiyar",
       signatoryRole: options.signatoryRole || "CEO",
     };
@@ -745,7 +899,7 @@ export async function generateBulkLettersZip(
 
     const safeName = candidate.studentName.replace(/[^a-zA-Z0-9]/g, "_");
     const safeDocNum = (candidate.documentNumber || `CAND${i + 1}`).replace(/[^a-zA-Z0-9_-]/g, "_");
-    const safeTitle = letterTitle.replace(/[^a-zA-Z0-9]/g, "_");
+    const safeTitle = candidateTitle.replace(/[^a-zA-Z0-9]/g, "_");
     const filename = `${safeDocNum}_${safeName}_${safeTitle}.pdf`;
 
     // Add to ZIP

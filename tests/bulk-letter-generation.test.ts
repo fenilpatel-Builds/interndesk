@@ -4,6 +4,7 @@ import {
   parseCandidateSpreadsheet,
   generateSampleCandidateSpreadsheet,
   interpolateCustomTemplate,
+  parameterizeCustomTemplate,
   generateBulkLettersZip,
   CandidateLetterRow,
   BulkGenerationOptions,
@@ -279,5 +280,144 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
         expect(d.description_content).not.toContain("completed an internship...");
       }
     }
+  });
+
+  it("should parameterize custom body edits for All Candidates without leaking Fenil Patel into other candidates", () => {
+    const fenil: CandidateLetterRow = {
+      id: "cand_1",
+      studentName: "Fenil Patel",
+      salutation: "Mr.",
+      recipientEmail: "fenil.patel@akashtechnolabs.com",
+      internshipPosition: "AI & Machine Learning Engineering Intern",
+      technology: "AI & Machine Learning",
+      commencementDate: "01-06-2026",
+      continueUntilDate: "30-11-2026",
+      college: "Gujarat Technological University (GTU)",
+      documentNumber: "ID-AKT-2026-101",
+      letterDate: "02-12-2026",
+    };
+
+    const raj: CandidateLetterRow = {
+      id: "cand_2",
+      studentName: "Raj Sharma",
+      salutation: "Mr.",
+      recipientEmail: "raj.sharma@example.com",
+      internshipPosition: "Full Stack Developer Intern",
+      technology: "Full Stack Web Development",
+      commencementDate: "15-06-2026",
+      continueUntilDate: "15-12-2026",
+      college: "Nirma University",
+      documentNumber: "ID-AKT-2026-102",
+      letterDate: "05-12-2026",
+    };
+
+    const nupur: CandidateLetterRow = {
+      id: "cand_5",
+      studentName: "Nupur Verma",
+      salutation: "Ms.",
+      recipientEmail: "nupur.verma@example.com",
+      internshipPosition: "Cybersecurity Intern",
+      technology: "Cybersecurity",
+      commencementDate: "01-07-2026",
+      continueUntilDate: "31-12-2026",
+      college: "Parul University",
+      documentNumber: "ID-AKT-2026-105",
+      letterDate: "08-12-2026",
+    };
+
+    const editedOnFenil =
+      "Ref: ID-AKT-2026-101 | Date: 02-12-2026\n\nTo,\nMr. Fenil Patel\nSubject: Offer of Internship – AI & Machine Learning Engineering Intern\n\nDear Fenil Patel,\n\nWe are pleased to offer you an internship opportunity at Akash Technolabs as a AI & Machine Learning Engineering Intern for the fulfillment of the academic curriculum at Gujarat Technological University (GTU).\nYour internship is from 01-06-2026 until 30-11-2026 covering AI & Machine Learning.\n**Working Hours: 10:00 AM to 7:00 PM (Mon-Fri)**";
+
+    const parameterized = parameterizeCustomTemplate(editedOnFenil, fenil, {
+      letterDate: "02-12-2026",
+      universityId: "GTU",
+      customUniversity: fenil.college,
+    });
+
+    expect(parameterized).not.toContain("Fenil");
+    expect(parameterized).toContain("{{student_name}}");
+    expect(parameterized).toContain("{{position}}");
+    expect(parameterized).toContain("{{document_number}}");
+
+    const rajText = interpolateCustomTemplate(parameterized, raj, {
+      templateKey: "INTERNSHIP_OFFER",
+      letterDate: "02-12-2026",
+    });
+    expect(rajText).toContain("Mr. Raj Sharma");
+    expect(rajText).toContain("Dear Raj Sharma,");
+    expect(rajText).toContain("Full Stack Developer Intern");
+    expect(rajText).toContain("15-06-2026");
+    expect(rajText).toContain("15-12-2026");
+    expect(rajText).toContain("ID-AKT-2026-102");
+    expect(rajText).toContain("05-12-2026");
+    expect(rajText).toContain("Nirma University");
+    expect(rajText).toContain("**Working Hours: 10:00 AM to 7:00 PM (Mon-Fri)**");
+    expect(rajText).not.toContain("Fenil");
+
+    const nupurText = interpolateCustomTemplate(parameterized, nupur, {
+      templateKey: "INTERNSHIP_OFFER",
+      letterDate: "02-12-2026",
+    });
+    expect(nupurText).toContain("Ms. Nupur Verma");
+    expect(nupurText).toContain("Dear Nupur Verma,");
+    expect(nupurText).toContain("Cybersecurity Intern");
+    expect(nupurText).toContain("ID-AKT-2026-105");
+    expect(nupurText).toContain("Parul University");
+    expect(nupurText).not.toContain("Fenil");
+  });
+
+  it("should apply global template to all and individual custom override only to targeted candidate in bulk ZIP & store", async () => {
+    const candidates: CandidateLetterRow[] = [
+      {
+        id: "cand_global_1",
+        studentName: "Raj Sharma",
+        salutation: "Mr.",
+        internshipPosition: "Full Stack Intern",
+        technology: "Next.js",
+        commencementDate: "01-06-2026",
+        continueUntilDate: "30-11-2026",
+        documentNumber: "ID-AKT-BULK-901",
+        letterDate: "10-12-2026",
+      },
+      {
+        id: "cand_ind_2",
+        studentName: "Nupur Verma",
+        salutation: "Ms.",
+        internshipPosition: "Cybersecurity Intern",
+        technology: "Network Security",
+        commencementDate: "01-07-2026",
+        continueUntilDate: "31-12-2026",
+        documentNumber: "ID-AKT-BULK-902",
+        letterDate: "11-12-2026",
+      },
+    ];
+
+    const options: BulkGenerationOptions = {
+      templateKey: "INTERNSHIP_OFFER",
+      letterDate: "02-12-2026",
+      customDescriptionTemplate: "GLOBAL BODY FOR {{student_name}} ({{document_number}}) ON {{date}}",
+      individualCustomDescriptions: {
+        cand_ind_2: "INDIVIDUAL SPECIAL TERMS FOR {{student_name}} ({{position}}) {{document_number}}",
+      },
+    };
+
+    const zipRes = await generateBulkLettersZip(candidates, options);
+    expect(zipRes.totalGenerated).toBe(2);
+    expect(zipRes.results[0].filename).toContain("ID-AKT-BULK-901_Raj_Sharma");
+    expect(zipRes.results[1].filename).toContain("ID-AKT-BULK-902_Nupur_Verma");
+
+    const stored = documentStore.createOfferLetter("admin@akashtechnolabs.com", {
+      templateType: "INTERNSHIP_OFFER",
+      documentType: "OFFER_LETTER",
+      letterDate: "10-12-2026",
+      documentNumber: "ID-AKT-CUSTOM-777",
+      salutation: "Mr.",
+      studentName: "Raj Sharma",
+      internshipPosition: "Full Stack Intern",
+      commencementDate: "01-06-2026",
+      continueUntilDate: "30-11-2026",
+      technology: "Next.js",
+    });
+    expect(stored.document_number).toBe("ID-AKT-CUSTOM-777");
   });
 });

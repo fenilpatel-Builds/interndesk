@@ -57,6 +57,8 @@ import {
   generateSampleCandidateSpreadsheet,
   generateBulkLettersZip,
   interpolateCustomTemplate,
+  parameterizeCustomTemplate,
+  resolveUniversityPresetId,
 } from "@/lib/documents/bulk-letter-engine";
 import {
   LETTER_TEMPLATES,
@@ -200,11 +202,13 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   const [customUniversity, setCustomUniversity] = useState<string>("");
 
   // Letter Variables (Synced to Active Candidate)
+  const [globalLetterDate, setGlobalLetterDate] = useState<string>(() => getTodayFormattedDDMMYYYY());
   const [letterDate, setLetterDate] = useState<string>(() => getTodayFormattedDDMMYYYY());
   const [letterTitle, setLetterTitle] = useState<string>("INTERNSHIP OFFER LETTER");
   const [salutation, setSalutation] = useState<"Mr." | "Ms.">("Mr.");
   const [studentName, setStudentName] = useState<string>("");
   const [recipientEmail, setRecipientEmail] = useState<string>("");
+  const [documentNumber, setDocumentNumber] = useState<string>("");
   const [internshipPosition, setInternshipPosition] = useState<string>("");
   const [commencementDate, setCommencementDate] = useState<string>("");
   const [continueUntilDate, setContinueUntilDate] = useState<string>("");
@@ -217,10 +221,22 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   const [mentorName, setMentorName] = useState<string>("");
   const [mentorDesignation, setMentorDesignation] = useState<string>("");
 
-  // Body Text & Customization
+  // Body Text & Individual vs All Scope Customization
   const [description, setDescription] = useState<string>("");
-  const [isCustomEdited, setIsCustomEdited] = useState<boolean>(false);
-  const [customTemplateText, setCustomTemplateText] = useState<string>("");
+  const [editScope, setEditScope] = useState<"ALL" | "INDIVIDUAL">("ALL");
+  const [hasGlobalCustomEdit, setHasGlobalCustomEdit] = useState<boolean>(false);
+  const [globalCustomTemplate, setGlobalCustomTemplate] = useState<string>("");
+  const [individualCustomBodies, setIndividualCustomBodies] = useState<Record<string, string>>({});
+  const [individualCustomTitles, setIndividualCustomTitles] = useState<Record<string, string>>({});
+  const skipNextBodySyncRef = useRef<boolean>(false);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Active candidate object
+  const activeCandidate: CandidateLetterRow | undefined = candidates[activeCandidateIndex];
+  const isCustomEdited = Boolean(
+    (activeCandidate && individualCustomBodies[activeCandidate.id] !== undefined) ||
+      hasGlobalCustomEdit
+  );
 
   // Custom Content Source: Paste Draft or Attach File
   const [contentAssistantTab, setContentAssistantTab] = useState<"PASTE" | "ATTACH">("PASTE");
@@ -252,12 +268,108 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   const spreadsheetReplaceRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const prevIsOpenRef = useRef(false);
+  const skipFieldReloadRef = useRef(false);
 
-  // Active candidate object
-  const activeCandidate: CandidateLetterRow | undefined = candidates[activeCandidateIndex];
+  // Build snapshot combining active candidate with current form state
+  const getActiveCandidateSnapshot = (): CandidateLetterRow | undefined => {
+    if (!activeCandidate) return undefined;
+    const presetObj = UNIVERSITY_PRESETS.find((u) => u.id === universityId);
+    const resolvedCollege =
+      universityId === "CUSTOM"
+        ? customUniversity.trim()
+        : universityId === "STANDARD"
+        ? ""
+        : presetObj?.name || activeCandidate.college || "";
+
+    return {
+      ...activeCandidate,
+      salutation,
+      studentName: studentName || activeCandidate.studentName,
+      recipientEmail: recipientEmail || activeCandidate.recipientEmail,
+      documentNumber: documentNumber || activeCandidate.documentNumber,
+      internshipPosition: internshipPosition || activeCandidate.internshipPosition,
+      technology: technology || activeCandidate.technology,
+      commencementDate: commencementDate || activeCandidate.commencementDate,
+      continueUntilDate: continueUntilDate || activeCandidate.continueUntilDate,
+      college: resolvedCollege || undefined,
+      university: resolvedCollege || undefined,
+      letterDate: activeCandidate.letterDate || letterDate,
+      purpose: purpose || activeCandidate.purpose,
+    };
+  };
+
+  // Resolve exact letter body & title for any candidate (respecting Individual > All > Official Template)
+  const resolveLetterForCandidate = (
+    cand: CandidateLetterRow,
+    opts?: { universityOverrideId?: string; customUniOverride?: string; dateOverride?: string; purposeOverride?: string }
+  ): { title: string; fullText: string; isCustom: boolean } => {
+    const candDate = cand.letterDate || opts?.dateOverride || letterDate;
+    const candCollege = cand.college || cand.university || opts?.customUniOverride || "";
+    const resolvedUniId = candCollege
+      ? resolveUniversityPresetId(candCollege)
+      : opts?.universityOverrideId || "STANDARD";
+    const templateDef = LETTER_TEMPLATES.find((t) => t.key === templateKey);
+    const baseTitle =
+      individualCustomTitles[cand.id] || letterTitle || templateDef?.defaultTitle || "INTERNSHIP OFFER LETTER";
+
+    const indBody = individualCustomBodies[cand.id];
+    if (indBody !== undefined) {
+      return {
+        title: baseTitle,
+        fullText: interpolateCustomTemplate(indBody, cand, {
+          templateKey,
+          letterDate: candDate,
+          title: baseTitle,
+          signatoryName,
+          signatoryRole,
+          universityId: resolvedUniId,
+          purpose: cand.purpose || opts?.purposeOverride || purpose,
+        }),
+        isCustom: true,
+      };
+    }
+
+    if (hasGlobalCustomEdit && globalCustomTemplate.trim()) {
+      return {
+        title: baseTitle,
+        fullText: interpolateCustomTemplate(globalCustomTemplate, cand, {
+          templateKey,
+          letterDate: candDate,
+          title: baseTitle,
+          signatoryName,
+          signatoryRole,
+          universityId: resolvedUniId,
+          purpose: cand.purpose || opts?.purposeOverride || purpose,
+        }),
+        isCustom: true,
+      };
+    }
+
+    const generated = generateLetterContent({
+      templateKey,
+      salutation: cand.salutation || (isFemaleCandidate(cand.studentName) ? "Ms." : "Mr."),
+      studentName: cand.studentName,
+      internshipPosition: cand.internshipPosition || "Software Engineering Intern",
+      technology: cand.technology || deriveTrackTechnology(cand.internshipPosition),
+      commencementDate: cand.commencementDate || "1st June 2026",
+      continueUntilDate: cand.continueUntilDate || "30th November 2026",
+      letterDate: candDate,
+      universityId: resolvedUniId,
+      customUniversity: candCollege,
+      purpose: cand.purpose || opts?.purposeOverride || purpose,
+      signatoryName,
+      signatoryRole,
+    });
+    return {
+      title: individualCustomTitles[cand.id] || generated.title,
+      fullText: generated.fullText,
+      isCustom: false,
+    };
+  };
 
   // Completely reset bulk modal state to fresh upload/drag & drop screen
   const handleResetToUpload = () => {
+    const today = getTodayFormattedDDMMYYYY();
     setModalStage("UPLOAD");
     setCandidates([]);
     setSelectedFileName("");
@@ -266,7 +378,14 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     setFileError(null);
     setIsParsing(false);
     setIsDragging(false);
-    setIsCustomEdited(false);
+    setEditScope("ALL");
+    setHasGlobalCustomEdit(false);
+    setGlobalCustomTemplate("");
+    setIndividualCustomBodies({});
+    setIndividualCustomTitles({});
+    setGlobalLetterDate(today);
+    setLetterDate(today);
+    setDocumentNumber("");
     setAttachedFile(null);
     setPastedRawText("");
     if (spreadsheetInputRef.current) spreadsheetInputRef.current.value = "";
@@ -286,75 +405,194 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     prevIsOpenRef.current = isOpen;
   }, [isOpen]);
 
-  // Sync active candidate fields into form state when active candidate changes
+  // Sync active candidate fields into form state when switching candidate or reloading roster
   useEffect(() => {
     if (!activeCandidate) return;
+    if (skipFieldReloadRef.current) {
+      skipFieldReloadRef.current = false;
+      return;
+    }
 
     setSalutation(activeCandidate.salutation || (isFemaleCandidate(activeCandidate.studentName) ? "Ms." : "Mr."));
     setStudentName(activeCandidate.studentName || "");
     setRecipientEmail(activeCandidate.recipientEmail || "");
+    setDocumentNumber(activeCandidate.documentNumber || "");
     setInternshipPosition(activeCandidate.internshipPosition || "Software Engineering Intern");
     setTechnology(activeCandidate.technology || deriveTrackTechnology(activeCandidate.internshipPosition));
     setCommencementDate(activeCandidate.commencementDate || "1st June 2026");
     setContinueUntilDate(activeCandidate.continueUntilDate || "30th November 2026");
+    setLetterDate(activeCandidate.letterDate || globalLetterDate);
+    if (activeCandidate.purpose) setPurpose(activeCandidate.purpose);
 
-    if (activeCandidate.college || activeCandidate.university) {
-      const col = (activeCandidate.college || activeCandidate.university || "").toLowerCase();
-      if (col.includes("gtu") || col.includes("technological")) {
-        setUniversityId("GTU");
-      } else if (col.includes("silver") || col.includes("sou")) {
-        setUniversityId("SOU");
-      } else if (col.includes("gujarat university")) {
-        setUniversityId("GU");
-      } else if (col.includes("parul")) {
-        setUniversityId("PARUL");
-      } else if (col.includes("nirma")) {
-        setUniversityId("NIRMA");
-      } else {
-        setUniversityId("CUSTOM");
-        setCustomUniversity(activeCandidate.college || activeCandidate.university || "");
-      }
+    const candCol = activeCandidate.college || activeCandidate.university || "";
+    const resolvedUni = resolveUniversityPresetId(candCol);
+    setUniversityId(resolvedUni);
+    setCustomUniversity(resolvedUni === "CUSTOM" ? candCol : "");
+
+    if (individualCustomBodies[activeCandidate.id] !== undefined) {
+      setEditScope("INDIVIDUAL");
     }
   }, [activeCandidateIndex, candidates]);
 
-  // Synchronize description when template, university or candidate fields change (unless custom edited)
+  // Synchronize live document body whenever active candidate, template, university, variables, or scope template change
   useEffect(() => {
-    if (!isCustomEdited && activeCandidate) {
-      const generated = generateLetterContent({
-        templateKey,
-        salutation,
-        studentName: studentName || activeCandidate.studentName,
-        internshipPosition: internshipPosition || activeCandidate.internshipPosition,
-        technology: technology || activeCandidate.technology,
-        commencementDate: commencementDate || activeCandidate.commencementDate,
-        continueUntilDate: continueUntilDate || activeCandidate.continueUntilDate,
-        letterDate,
-        universityId,
-        customUniversity,
-        purpose,
-        signatoryName,
-        signatoryRole,
-      });
-      setLetterTitle(generated.title);
-      setDescription(generated.fullText);
+    if (!activeCandidate) return;
+    if (skipNextBodySyncRef.current) {
+      skipNextBodySyncRef.current = false;
+      return;
     }
+
+    const snapshot = getActiveCandidateSnapshot() || activeCandidate;
+    const resolved = resolveLetterForCandidate(snapshot, {
+      universityOverrideId: universityId,
+      customUniOverride: customUniversity,
+      dateOverride: letterDate,
+      purposeOverride: purpose,
+    });
+    setLetterTitle(resolved.title);
+    setDescription(resolved.fullText);
   }, [
     templateKey,
     universityId,
     customUniversity,
     salutation,
     studentName,
+    documentNumber,
     internshipPosition,
     technology,
     commencementDate,
     continueUntilDate,
     letterDate,
     purpose,
-    isCustomEdited,
-    activeCandidate,
+    activeCandidateIndex,
+    activeCandidate?.id,
+    hasGlobalCustomEdit,
+    globalCustomTemplate,
+    individualCustomBodies,
+    individualCustomTitles,
     signatoryName,
     signatoryRole,
   ]);
+
+  // Apply body edit according to selected editScope ("ALL" vs "INDIVIDUAL")
+  const handleBodyEdit = (newText: string) => {
+    skipNextBodySyncRef.current = true;
+    setDescription(newText);
+
+    const snapshot = getActiveCandidateSnapshot();
+    if (!snapshot) return;
+
+    if (editScope === "INDIVIDUAL") {
+      setIndividualCustomBodies((prev) => ({
+        ...prev,
+        [snapshot.id]: newText,
+      }));
+    } else {
+      const parameterized = parameterizeCustomTemplate(newText, snapshot, {
+        letterDate,
+        universityId,
+        customUniversity,
+        signatoryName,
+        signatoryRole,
+      });
+      setGlobalCustomTemplate(parameterized);
+      setHasGlobalCustomEdit(true);
+      if (individualCustomBodies[snapshot.id] !== undefined) {
+        setIndividualCustomBodies((prev) => {
+          const next = { ...prev };
+          delete next[snapshot.id];
+          return next;
+        });
+      }
+    }
+  };
+
+  // Switch between "For All Candidates" and "For This Individual Only"
+  const handleSwitchEditScope = (nextScope: "ALL" | "INDIVIDUAL") => {
+    setEditScope(nextScope);
+    const snapshot = getActiveCandidateSnapshot();
+    if (!snapshot) return;
+
+    if (nextScope === "ALL") {
+      const indText = individualCustomBodies[snapshot.id];
+      const textToShare = indText !== undefined ? indText : description;
+      if (indText !== undefined || hasGlobalCustomEdit) {
+        const parameterized = parameterizeCustomTemplate(textToShare, snapshot, {
+          letterDate,
+          universityId,
+          customUniversity,
+          signatoryName,
+          signatoryRole,
+        });
+        setGlobalCustomTemplate(parameterized);
+        setHasGlobalCustomEdit(true);
+        if (indText !== undefined) {
+          setIndividualCustomBodies((prev) => {
+            const next = { ...prev };
+            delete next[snapshot.id];
+            return next;
+          });
+        }
+      }
+    } else {
+      if (individualCustomBodies[snapshot.id] === undefined && isCustomEdited) {
+        setIndividualCustomBodies((prev) => ({
+          ...prev,
+          [snapshot.id]: description,
+        }));
+      }
+    }
+  };
+
+  // Reset active individual or all templates back to official template
+  const handleResetToOfficialTemplate = () => {
+    if (editScope === "INDIVIDUAL" && activeCandidate && individualCustomBodies[activeCandidate.id] !== undefined) {
+      setIndividualCustomBodies((prev) => {
+        const next = { ...prev };
+        delete next[activeCandidate.id];
+        return next;
+      });
+      setIndividualCustomTitles((prev) => {
+        const next = { ...prev };
+        delete next[activeCandidate.id];
+        return next;
+      });
+    } else {
+      setHasGlobalCustomEdit(false);
+      setGlobalCustomTemplate("");
+      if (activeCandidate && individualCustomBodies[activeCandidate.id] !== undefined) {
+        setIndividualCustomBodies((prev) => {
+          const next = { ...prev };
+          delete next[activeCandidate.id];
+          return next;
+        });
+      }
+    }
+  };
+
+  // Insert or wrap text inside Document Body textarea cleanly
+  const applyToolbarFormat = (transform: (selected: string, full: string) => { text: string; isInsertion?: boolean }) => {
+    const el = bodyTextareaRef.current;
+    if (!el) {
+      const res = transform("", description);
+      handleBodyEdit(res.text);
+      return;
+    }
+    const start = el.selectionStart ?? description.length;
+    const end = el.selectionEnd ?? description.length;
+    const selected = description.slice(start, end);
+    const res = transform(selected, description);
+    if (selected || res.isInsertion) {
+      const updated = description.slice(0, start) + res.text + description.slice(end);
+      handleBodyEdit(updated);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(start + res.text.length, start + res.text.length);
+      }, 0);
+    } else {
+      handleBodyEdit(res.text);
+    }
+  };
 
   // Template switch handler
   const handleTemplateSelect = (key: LetterTemplateKey) => {
@@ -363,13 +601,15 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     if (tmpl) {
       setLetterTitle(tmpl.defaultTitle);
     }
-    setIsCustomEdited(false);
+    setHasGlobalCustomEdit(false);
+    setGlobalCustomTemplate("");
+    setIndividualCustomBodies({});
+    setIndividualCustomTitles({});
   };
 
   // University switch handler
   const handleUniversitySelect = (uId: string) => {
     setUniversityId(uId);
-    setIsCustomEdited(false);
   };
 
   // Predefined Track Quick Select
@@ -380,11 +620,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       internshipPosition: trk.position,
       technology: trk.technology,
     });
-    setIsCustomEdited(false);
   };
 
-  // Update current active candidate in memory
+  // Update current active candidate in memory without triggering full form reload
   const updateActiveCandidateField = (patch: Partial<CandidateLetterRow>) => {
+    skipFieldReloadRef.current = true;
     setCandidates((prev) =>
       prev.map((c, i) => (i === activeCandidateIndex ? { ...c, ...patch } : c))
     );
@@ -404,7 +644,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       }
       setCandidates(parsedRows);
       setActiveCandidateIndex(0);
-      setIsCustomEdited(false);
+      setEditScope("ALL");
+      setHasGlobalCustomEdit(false);
+      setGlobalCustomTemplate("");
+      setIndividualCustomBodies({});
+      setIndividualCustomTitles({});
       setModalStage("STUDIO");
       setViewMode("SPLIT");
       setStatusMessage({
@@ -477,7 +721,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       setCandidates(sampleRows);
       setSelectedFileName("Akash_Sample_Roster.xlsx");
       setActiveCandidateIndex(0);
-      setIsCustomEdited(false);
+      setEditScope("ALL");
+      setHasGlobalCustomEdit(false);
+      setGlobalCustomTemplate("");
+      setIndividualCustomBodies({});
+      setIndividualCustomTitles({});
       setModalStage("STUDIO");
       setViewMode("SPLIT");
       setStatusMessage({
@@ -508,14 +756,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
 
       if (result.detectedTitle) setLetterTitle(result.detectedTitle.toUpperCase());
       if (result.detectedDate) setLetterDate(result.detectedDate);
-      setDescription(result.cleanedText);
-      setCustomTemplateText(pastedRawText);
+      handleBodyEdit(result.cleanedText);
     } else {
-      setDescription(pastedRawText.trim());
-      setCustomTemplateText(pastedRawText.trim());
+      handleBodyEdit(pastedRawText.trim());
     }
 
-    setIsCustomEdited(true);
     setPastedRawText("");
   };
 
@@ -544,11 +789,10 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             mentorDesignation,
           });
           if (result.detectedTitle) setLetterTitle(result.detectedTitle.toUpperCase());
-          setDescription(result.cleanedText);
-          setIsCustomEdited(true);
+          handleBodyEdit(result.cleanedText);
           setStatusMessage({
             type: "success",
-            text: `Imported and sanitized text draft from "${file.name}"!`,
+            text: `Imported and sanitized text draft from "${file.name}" (${editScope === "ALL" ? "applied to all candidates" : "applied to active candidate"})!`,
           });
         }
       };
@@ -573,21 +817,23 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     if (!activeCandidate) return;
     setIsDownloadingSinglePdf(true);
     try {
+      const snapshot = getActiveCandidateSnapshot() || activeCandidate;
       await downloadAkashOfferLetterPdf({
-        salutation,
-        studentName,
-        internshipPosition,
-        technology,
-        commencementDate,
-        continueUntilDate,
-        letterDate,
+        salutation: snapshot.salutation,
+        studentName: snapshot.studentName,
+        internshipPosition: snapshot.internshipPosition,
+        technology: snapshot.technology,
+        commencementDate: snapshot.commencementDate,
+        continueUntilDate: snapshot.continueUntilDate,
+        letterDate: snapshot.letterDate || letterDate,
+        documentNumber: snapshot.documentNumber,
         title: letterTitle,
         customDescription: description,
         isCustomEdited,
         templateType: templateKey,
         universityId,
-        customUniversity,
-        purpose,
+        customUniversity: snapshot.college || customUniversity,
+        purpose: snapshot.purpose || purpose,
         signatoryName,
         signatoryRole,
         attachedFile: attachedFile ? { name: attachedFile.name, size: attachedFile.size } : undefined,
@@ -614,12 +860,19 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       const templateDef = LETTER_TEMPLATES.find((t) => t.key === templateKey);
       const options: BulkGenerationOptions = {
         templateKey,
-        letterDate,
-        title: letterTitle || templateDef?.defaultTitle,
-        customDescriptionTemplate: isCustomEdited ? description : undefined,
+        letterDate: globalLetterDate || letterDate,
+        title: hasGlobalCustomEdit
+          ? letterTitle || templateDef?.defaultTitle
+          : templateDef?.defaultTitle || letterTitle,
+        customDescriptionTemplate: hasGlobalCustomEdit ? globalCustomTemplate : undefined,
+        individualCustomDescriptions:
+          Object.keys(individualCustomBodies).length > 0 ? individualCustomBodies : undefined,
+        individualCustomTitles:
+          Object.keys(individualCustomTitles).length > 0 ? individualCustomTitles : undefined,
         signatoryName,
         signatoryRole,
         universityId,
+        purpose,
         saveToRegistry,
       };
 
@@ -766,8 +1019,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             />
           </div>
 
-          {/* Right-aligned Date */}
-          <div className="text-right text-xs sm:text-sm font-medium text-slate-900 pr-1 pt-1 pb-4">
+          {/* Reference / Doc Number (if set in Excel) & Right-aligned Date */}
+          <div className="flex items-center justify-between text-xs sm:text-sm font-medium text-slate-900 px-1 pt-1 pb-4">
+            <span className="text-xs font-semibold text-slate-700">
+              {documentNumber?.trim() ? `Ref No : ${documentNumber.trim()}` : ""}
+            </span>
             <span>Date :{letterDate}</span>
           </div>
 
@@ -1109,7 +1365,11 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
           <DualDateField
             label="Letter Date"
             value={letterDate}
-            onChange={setLetterDate}
+            onChange={(val) => {
+              setLetterDate(val);
+              setGlobalLetterDate(val);
+              updateActiveCandidateField({ letterDate: val });
+            }}
             placeholder="DD-MM-YYYY (e.g. 04-11-2026)"
             mode="DD-MM-YYYY"
           />
@@ -1125,7 +1385,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 onClick={() => {
                   setSalutation("Mr.");
                   updateActiveCandidateField({ salutation: "Mr." });
-                  setIsCustomEdited(false);
                 }}
                 className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
                   salutation === "Mr."
@@ -1140,7 +1399,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 onClick={() => {
                   setSalutation("Ms.");
                   updateActiveCandidateField({ salutation: "Ms." });
-                  setIsCustomEdited(false);
                 }}
                 className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
                   salutation === "Ms."
@@ -1163,10 +1421,10 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               value={studentName}
               onChange={(e) => {
                 const val = e.target.value;
+                const nextSal = isFemaleCandidate(val) ? "Ms." : salutation;
                 setStudentName(val);
                 if (isFemaleCandidate(val)) setSalutation("Ms.");
-                updateActiveCandidateField({ studentName: val });
-                setIsCustomEdited(false);
+                updateActiveCandidateField({ studentName: val, salutation: nextSal });
               }}
               placeholder="e.g. Fenil Patel"
               required
@@ -1191,6 +1449,23 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             />
           </div>
 
+          {/* Document / Reference Number (from Excel or manual) */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Document / Ref No
+            </label>
+            <input
+              type="text"
+              value={documentNumber}
+              onChange={(e) => {
+                setDocumentNumber(e.target.value);
+                updateActiveCandidateField({ documentNumber: e.target.value });
+              }}
+              placeholder="e.g. ID-AKT-2026-01"
+              className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
           {/* Internship Position */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1205,7 +1480,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 const derived = deriveTrackTechnology(val);
                 if (derived) setTechnology(derived);
                 updateActiveCandidateField({ internshipPosition: val, technology: derived || technology });
-                setIsCustomEdited(false);
               }}
               placeholder="e.g. AI/ML Intern or Python Intern"
               required
@@ -1224,7 +1498,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               onChange={(e) => {
                 setTechnology(e.target.value);
                 updateActiveCandidateField({ technology: e.target.value });
-                setIsCustomEdited(false);
               }}
               placeholder="e.g. AI/ML, Python, PHP / Laravel..."
               required
@@ -1239,7 +1512,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             onChange={(val) => {
               setCommencementDate(val);
               updateActiveCandidateField({ commencementDate: val });
-              setIsCustomEdited(false);
             }}
             placeholder="Pick date (e.g. 1st June 2026)"
             mode="ORDINAL"
@@ -1252,7 +1524,6 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             onChange={(val) => {
               setContinueUntilDate(val);
               updateActiveCandidateField({ continueUntilDate: val });
-              setIsCustomEdited(false);
             }}
             placeholder="Pick date (e.g. 30th November 2026)"
             mode="ORDINAL"
@@ -1268,11 +1539,49 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
               value={purpose}
               onChange={(e) => {
                 setPurpose(e.target.value);
-                setIsCustomEdited(false);
+                updateActiveCandidateField({ purpose: e.target.value });
               }}
               placeholder="e.g. Semester Practicum & Degree Project"
               className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
             />
+          </div>
+
+          {/* University / College Preset */}
+          <div className="sm:col-span-2 lg:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              College / University Format
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={universityId}
+                onChange={(e) => {
+                  const uId = e.target.value;
+                  handleUniversitySelect(uId);
+                  const preset = UNIVERSITY_PRESETS.find((u) => u.id === uId);
+                  const uniVal = uId === "STANDARD" ? "" : uId === "CUSTOM" ? customUniversity : preset?.name || "";
+                  updateActiveCandidateField({ college: uniVal, university: uniVal });
+                }}
+                className="w-full sm:w-64 text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              >
+                {UNIVERSITY_PRESETS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.badge} — {u.name}
+                  </option>
+                ))}
+              </select>
+              {universityId === "CUSTOM" && (
+                <input
+                  type="text"
+                  value={customUniversity}
+                  onChange={(e) => {
+                    setCustomUniversity(e.target.value);
+                    updateActiveCandidateField({ college: e.target.value, university: e.target.value });
+                  }}
+                  placeholder="Enter College / University name..."
+                  className="flex-1 text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                />
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1287,7 +1596,16 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             <input
               type="text"
               value={letterTitle}
-              onChange={(e) => setLetterTitle(e.target.value)}
+              onChange={(e) => {
+                const nextTitle = e.target.value;
+                setLetterTitle(nextTitle);
+                if (editScope === "INDIVIDUAL" && activeCandidate) {
+                  setIndividualCustomTitles((prev) => ({
+                    ...prev,
+                    [activeCandidate.id]: nextTitle,
+                  }));
+                }
+              }}
               required
               className="w-full text-xs font-bold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
             />
@@ -1481,20 +1799,81 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
           )}
         </div>
 
-        {/* Card 7: Document Body & Terms (Full Editable Text) (Screenshot 3) */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold text-slate-700">Document Body &amp; Terms (Full Editable Text)</label>
+        {/* Card 7: Document Body & Terms (Full Editable Text) with Individual vs For All Scope */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <label className="text-xs font-bold text-slate-700 block">
+                Document Body &amp; Terms (Full Editable Text)
+              </label>
+              <span className="text-[10px] text-slate-500">
+                {editScope === "ALL"
+                  ? hasGlobalCustomEdit
+                    ? "Global Custom Format active — dynamically inserts each candidate's Name, Role, Dates, Doc # & University."
+                    : "Official Template synced automatically per candidate. Select 'For All Candidates' to customize format for everyone."
+                  : `Editing only for ${activeCandidate?.salutation || ""} ${activeCandidate?.studentName || "this student"} (others unaffected).`}
+              </span>
+            </div>
+
             <button
               type="button"
-              onClick={() => {
-                setIsCustomEdited(false);
-              }}
-              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer flex items-center gap-1"
+              onClick={handleResetToOfficialTemplate}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer flex items-center gap-1 self-start sm:self-auto"
             >
               <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-              <span>Reset to Official Template</span>
+              <span>
+                {editScope === "INDIVIDUAL" && activeCandidate && individualCustomBodies[activeCandidate.id] !== undefined
+                  ? "Reset Individual Edit"
+                  : "Reset to Official Template"}
+              </span>
             </button>
+          </div>
+
+          {/* Scope Selector: Apply to All Candidates vs Individual Only */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSwitchEditScope("ALL")}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  editScope === "ALL"
+                    ? "bg-[#0F4C81] text-white shadow-xs"
+                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>For All Candidates ({candidates.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchEditScope("INDIVIDUAL")}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  editScope === "INDIVIDUAL"
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>
+                  Individual Only ({activeCandidate?.studentName || "Active"})
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 px-1">
+              {Object.keys(individualCustomBodies).length > 0 && (
+                <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">
+                  {Object.keys(individualCustomBodies).length} Individual Override
+                  {Object.keys(individualCustomBodies).length > 1 ? "s" : ""}
+                </span>
+              )}
+              {hasGlobalCustomEdit && (
+                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                  Global Custom Format
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="border border-slate-300 rounded-xl overflow-hidden shadow-2xs">
@@ -1502,47 +1881,70 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
             <div className="bg-slate-100/90 px-3 py-1.5 border-b border-slate-200 flex flex-wrap items-center gap-1 text-slate-600">
               <button
                 type="button"
-                onClick={() => setDescription((prev) => (prev ? `**${prev}**` : ""))}
+                onClick={() =>
+                  applyToolbarFormat((sel, full) => ({
+                    text: sel ? `**${sel}**` : full ? `**${full}**` : "",
+                  }))
+                }
                 title="Bold text"
-                className="p-1 hover:bg-slate-200 rounded font-bold text-slate-800 text-xs"
+                className="p-1 hover:bg-slate-200 rounded font-bold text-slate-800 text-xs cursor-pointer"
               >
                 <Bold className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => setDescription((prev) => (prev ? `*${prev}*` : ""))}
+                onClick={() =>
+                  applyToolbarFormat((sel, full) => ({
+                    text: sel ? `*${sel}*` : full ? `*${full}*` : "",
+                  }))
+                }
                 title="Italic text"
-                className="p-1 hover:bg-slate-200 rounded italic text-slate-800 text-xs"
+                className="p-1 hover:bg-slate-200 rounded italic text-slate-800 text-xs cursor-pointer"
               >
                 <Italic className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => setDescription((prev) => prev + "\n• ")}
+                onClick={() =>
+                  applyToolbarFormat(() => ({ text: "\n• ", isInsertion: true }))
+                }
                 title="Add bullet point"
-                className="p-1 hover:bg-slate-200 rounded"
+                className="p-1 hover:bg-slate-200 rounded cursor-pointer"
               >
                 <List className="w-3.5 h-3.5" />
               </button>
               <span className="w-px h-4 bg-slate-300 mx-1" />
-              <button type="button" className="p-1 hover:bg-slate-200 rounded text-amber-600"><Highlighter className="w-3.5 h-3.5" /></button>
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><AlignLeft className="w-3.5 h-3.5" /></button>
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><TableIcon className="w-3.5 h-3.5" /></button>
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><LinkIcon className="w-3.5 h-3.5" /></button>
-              <span className="w-px h-4 bg-slate-300 mx-1" />
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><Maximize2 className="w-3.5 h-3.5" /></button>
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><Code2 className="w-3.5 h-3.5" /></button>
-              <button type="button" className="p-1 hover:bg-slate-200 rounded"><HelpCircle className="w-3.5 h-3.5" /></button>
+              <span className="text-[10px] font-bold text-slate-500 mr-1">Insert Excel Field:</span>
+              {[
+                { label: "Name", token: "{{student_name}}" },
+                { label: "Role", token: "{{position}}" },
+                { label: "Tech", token: "{{technology}}" },
+                { label: "Start", token: "{{commencement_date}}" },
+                { label: "End", token: "{{continue_until_date}}" },
+                { label: "Doc #", token: "{{document_number}}" },
+                { label: "Date", token: "{{date}}" },
+                { label: "College", token: "{{university}}" },
+              ].map((chip) => (
+                <button
+                  key={chip.token}
+                  type="button"
+                  onClick={() =>
+                    applyToolbarFormat(() => ({ text: chip.token, isInsertion: true }))
+                  }
+                  title={`Insert ${chip.token}`}
+                  className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 cursor-pointer"
+                >
+                  +{chip.label}
+                </button>
+              ))}
             </div>
 
             {/* Textarea for Description */}
             <textarea
+              ref={bodyTextareaRef}
               rows={11}
               value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                setIsCustomEdited(true);
-              }}
+              onChange={(e) => handleBodyEdit(e.target.value)}
               className="w-full p-4 text-xs sm:text-sm font-sans text-slate-800 bg-white leading-relaxed focus:outline-hidden"
               placeholder="Type, edit or paste your letter body here..."
             />
@@ -1874,6 +2276,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                             const realIdx = candidates.findIndex((c) => c.id === cand.id);
                             if (realIdx !== -1) {
                               setActiveCandidateIndex(realIdx);
+                              const resolved = resolveLetterForCandidate(cand);
                               await downloadAkashOfferLetterPdf({
                                 salutation: cand.salutation,
                                 studentName: cand.studentName,
@@ -1881,13 +2284,17 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                                 technology: cand.technology,
                                 commencementDate: cand.commencementDate,
                                 continueUntilDate: cand.continueUntilDate,
-                                letterDate,
-                                title: letterTitle,
-                                customDescription: isCustomEdited ? description : undefined,
-                                isCustomEdited,
+                                letterDate: cand.letterDate || letterDate,
+                                documentNumber: cand.documentNumber,
+                                title: resolved.title,
+                                customDescription: resolved.isCustom ? resolved.fullText : undefined,
+                                isCustomEdited: resolved.isCustom,
                                 templateType: templateKey,
-                                universityId,
+                                universityId: (cand.college || cand.university)
+                                  ? resolveUniversityPresetId(cand.college || cand.university)
+                                  : universityId,
                                 customUniversity: cand.college || cand.university,
+                                purpose: cand.purpose || purpose,
                                 signatoryName,
                                 signatoryRole,
                               });

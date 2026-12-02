@@ -19,6 +19,7 @@ export interface OfferLetterData {
   commencementDate?: string;
   continueUntilDate?: string;
   letterDate?: string;
+  documentNumber?: string;
   title?: string;
   customDescription?: string;
   isCustomEdited?: boolean;
@@ -137,8 +138,17 @@ export async function generateAkashOfferLetterPdf(data: OfferLetterData): Promis
     height: 35.102,
   });
 
-  // 4. Date right aligned matching authentic PDF
+  // 4. Reference No (if provided) left-aligned & Date right-aligned matching authentic PDF
   const letterDate = data.letterDate || "05-11-2026";
+  if (data.documentNumber?.trim()) {
+    page.drawText(`Ref No : ${data.documentNumber.trim()}`, {
+      x: 60.0,
+      y: 738.703,
+      font: fontRegular,
+      size: 11.5,
+      color: rgb(0, 0, 0),
+    });
+  }
   page.drawText(`Date :${letterDate}`, {
     x: 430.223,
     y: 738.703,

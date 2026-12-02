@@ -8,7 +8,12 @@ import {
   syncDocMutationToSupabase,
   syncDocumentsWithSupabase,
 } from "@/lib/documents/document-store";
-import { CandidateLetterRow, BulkGenerationOptions, interpolateCustomTemplate } from "@/lib/documents/bulk-letter-engine";
+import {
+  CandidateLetterRow,
+  BulkGenerationOptions,
+  interpolateCustomTemplate,
+  resolveUniversityPresetId,
+} from "@/lib/documents/bulk-letter-engine";
 import { LETTER_TEMPLATES, LetterTemplateKey } from "@/lib/documents/letter-templates";
 
 export async function POST(req: NextRequest) {
@@ -68,15 +73,25 @@ export async function POST(req: NextRequest) {
 
     for (const cand of candidates) {
       let customDesc: string | undefined = undefined;
-      if (options?.customDescriptionTemplate && options.customDescriptionTemplate.trim()) {
+      const individualDesc = options?.individualCustomDescriptions?.[cand.id];
+      if (individualDesc && individualDesc.trim()) {
+        customDesc = interpolateCustomTemplate(individualDesc, cand, options);
+      } else if (options?.customDescriptionTemplate && options.customDescriptionTemplate.trim()) {
         customDesc = interpolateCustomTemplate(options.customDescriptionTemplate, cand, options);
       }
 
+      const candTitle = options?.individualCustomTitles?.[cand.id] || letterTitle;
+      const candUni = cand.college || cand.university;
+      const candUniId = candUni
+        ? resolveUniversityPresetId(candUni)
+        : options?.universityId || "STANDARD";
+
       const doc = documentStore.createOfferLetter(adminEmail, {
-        templateType: options?.templateKey || "INTERNSHIP OFFER LETTER (Boy)",
+        templateType: options?.templateKey || "INTERNSHIP_OFFER",
         documentType,
-        letterDate,
-        title: letterTitle,
+        letterDate: cand.letterDate || letterDate,
+        documentNumber: cand.documentNumber,
+        title: candTitle,
         salutation: cand.salutation || "Mr.",
         studentName: cand.studentName,
         recipientEmail: cand.recipientEmail,
@@ -85,8 +100,9 @@ export async function POST(req: NextRequest) {
         continueUntilDate: cand.continueUntilDate || "30th November 2026",
         technology: cand.technology || "Full Stack Web Development",
         descriptionContent: customDesc,
-        university: cand.college || cand.university,
-        purpose: "Academic Internship Fulfillment",
+        university: candUni,
+        universityId: candUniId,
+        purpose: cand.purpose || options?.purpose || "Academic Internship Fulfillment",
       });
 
       await syncDocMutationToSupabase("UPSERT", doc);
