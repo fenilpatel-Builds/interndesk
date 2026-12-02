@@ -473,3 +473,244 @@ export async function sendSubmissionReviewedEmail(
     },
   });
 }
+
+export interface OfficialLetterEmailOptions {
+  to: string;
+  candidateName: string;
+  subject: string;
+  customMessage: string;
+  documentTitle: string;
+  documentNumber?: string;
+  issuedDate?: string;
+  internshipPosition?: string;
+  technology?: string;
+  commencementDate?: string;
+  continueUntilDate?: string;
+  letterBodyText?: string;
+  pdfAttachment?: {
+    filename: string;
+    base64Content: string;
+  };
+}
+
+export interface OfficialLetterEmailResult {
+  success: boolean;
+  status: "DELIVERED" | "FAILED" | "MISSING_EMAIL" | "INVALID_EMAIL";
+  provider: "SMTP" | "RESEND" | "EMAILJS" | "NONE";
+  messageId?: string;
+  error?: string;
+}
+
+function escapeHtmlSafe(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Dispatches an Official Candidate Letter email with PDF attachment directly to the recipient's email.
+ * Never fakes success: reports exact real delivery status ("DELIVERED" vs "FAILED" / "MISSING_EMAIL" / "INVALID_EMAIL")
+ * along with provider message IDs or concrete delivery error reasons for Admin Email History tracking.
+ */
+export async function sendOfficialLetterEmail(
+  options: OfficialLetterEmailOptions
+): Promise<OfficialLetterEmailResult> {
+  const cleanEmail = (options.to || "").toLowerCase().trim();
+  if (!cleanEmail) {
+    return {
+      success: false,
+      status: "MISSING_EMAIL",
+      provider: "NONE",
+      error: "Candidate record does not have an email address.",
+    };
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(cleanEmail)) {
+    return {
+      success: false,
+      status: "INVALID_EMAIL",
+      provider: "NONE",
+      error: `Invalid recipient email format: "${options.to}".`,
+    };
+  }
+
+  const customParagraphsHtml = (options.customMessage || "")
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map(
+      (block) =>
+        `<p style="font-size:14px;color:#334155;line-height:1.65;margin:0 0 14px 0;">${escapeHtmlSafe(block).replace(/\n/g, "<br/>")}</p>`
+    )
+    .join("");
+
+  const letterSummaryHtml = options.letterBodyText
+    ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;font-size:12.5px;color:#334155;line-height:1.6;white-space:pre-line;">${escapeHtmlSafe(
+        options.letterBodyText.replace(/\*\*|==|\*/g, "")
+      )}</div>`
+    : "";
+
+  const portalUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://atsm.vercel.app"}/student/documents`;
+
+  const emailHtml = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${escapeHtmlSafe(options.subject)}</title>
+      </head>
+      <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#f1f5f9;margin:0;padding:24px;color:#1e293b;">
+        <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:20px;border:1px solid #e2e8f0;overflow:hidden;box-shadow:0 10px 25px -5px rgba(0,0,0,0.08);">
+          <div style="background:linear-gradient(135deg,#0F4C81 0%,#0f172a 100%);padding:28px 32px;text-align:center;border-bottom:3px solid #E52329;">
+            <div style="font-size:22px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;">Akash Technolabs</div>
+            <div style="font-size:11px;font-weight:700;color:#93c5fd;text-transform:uppercase;letter-spacing:0.14em;margin-top:6px;">Official Academic &amp; Internship Correspondence</div>
+          </div>
+
+          <div style="padding:32px;">
+            <h1 style="font-size:19px;font-weight:800;color:#0f172a;margin:0 0 14px 0;">${escapeHtmlSafe(options.documentTitle)}</h1>
+
+            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:12.5px;color:#1e3a8a;">
+              <div><strong>Candidate:</strong> ${escapeHtmlSafe(options.candidateName)}</div>
+              ${options.documentNumber ? `<div><strong>Reference No:</strong> ${escapeHtmlSafe(options.documentNumber)}</div>` : ""}
+              ${options.internshipPosition ? `<div><strong>Position / Role:</strong> ${escapeHtmlSafe(options.internshipPosition)}</div>` : ""}
+              ${options.technology ? `<div><strong>Technology Track:</strong> ${escapeHtmlSafe(options.technology)}</div>` : ""}
+              ${
+                options.commencementDate || options.continueUntilDate
+                  ? `<div><strong>Duration:</strong> ${escapeHtmlSafe(options.commencementDate || "")} to ${escapeHtmlSafe(options.continueUntilDate || "")}</div>`
+                  : ""
+              }
+              ${options.issuedDate ? `<div><strong>Issue Date:</strong> ${escapeHtmlSafe(options.issuedDate)}</div>` : ""}
+            </div>
+
+            ${customParagraphsHtml || `<p style="font-size:14px;color:#334155;line-height:1.65;">Dear ${escapeHtmlSafe(options.candidateName)},<br/>Please find your official <strong>${escapeHtmlSafe(options.documentTitle)}</strong> attached with this email.</p>`}
+
+            ${letterSummaryHtml}
+
+            ${
+              options.pdfAttachment
+                ? `<p style="font-size:12px;color:#047857;font-weight:700;background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 14px;border-radius:10px;">📎 Official Signed PDF Attached: ${escapeHtmlSafe(options.pdfAttachment.filename)}</p>`
+                : ""
+            }
+
+            <div style="text-align:center;margin-top:22px;">
+              <a href="${portalUrl}" style="display:inline-block;background-color:#0F4C81;color:#ffffff;padding:12px 26px;border-radius:12px;font-size:13px;font-weight:700;text-decoration:none;">View in Student Portal</a>
+            </div>
+          </div>
+
+          <div style="background:#f8fafc;border-top:1px solid #f1f5f9;padding:20px 32px;font-size:11px;color:#64748b;text-align:center;line-height:1.6;">
+            🌐 www.akashtechnolabs.com • 📞 +91 99786 21654<br>
+            202, Aarya Arcade, Above Passport Seva Kendra, Mithakhali Six Road, Ahmedabad-380009.<br>
+            © 2026 Akash Technolabs Private Limited.
+          </div>
+        </div>
+      </body>
+    </html>
+  `;
+
+  const errors: string[] = [];
+
+  // 1. Try SMTP (Nodemailer) with PDF attachment
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  if (smtpUser && smtpPass) {
+    try {
+      const nodemailer = await import("nodemailer");
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || "smtp.gmail.com",
+        port: Number(process.env.SMTP_PORT) || 465,
+        secure: Number(process.env.SMTP_PORT) === 465 || !process.env.SMTP_PORT,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+
+      const info = await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"Akash Technolabs" <${smtpUser}>`,
+        to: cleanEmail,
+        subject: options.subject,
+        html: emailHtml,
+        attachments: options.pdfAttachment
+          ? [
+              {
+                filename: options.pdfAttachment.filename,
+                content: Buffer.from(options.pdfAttachment.base64Content, "base64"),
+                contentType: "application/pdf",
+              },
+            ]
+          : undefined,
+      });
+
+      return {
+        success: true,
+        status: "DELIVERED",
+        provider: "SMTP",
+        messageId: info.messageId,
+      };
+    } catch (smtpErr: unknown) {
+      const msg = smtpErr instanceof Error ? smtpErr.message : "SMTP delivery failed";
+      errors.push(`SMTP: ${msg}`);
+    }
+  }
+
+  // 2. Try Resend REST API with PDF attachment
+  const resendApiKey = process.env.RESEND_API_KEY;
+  const resendFrom = process.env.EMAIL_FROM || "Akash Technolabs <onboarding@resend.dev>";
+  if (resendApiKey) {
+    try {
+      const payload: Record<string, unknown> = {
+        from: resendFrom,
+        to: [cleanEmail],
+        subject: options.subject,
+        html: emailHtml,
+      };
+      if (options.pdfAttachment) {
+        payload.attachments = [
+          {
+            filename: options.pdfAttachment.filename,
+            content: options.pdfAttachment.base64Content,
+          },
+        ];
+      }
+
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${resendApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const resData = await response.json().catch(() => ({}));
+      if (response.ok) {
+        return {
+          success: true,
+          status: "DELIVERED",
+          provider: "RESEND",
+          messageId: typeof resData?.id === "string" ? resData.id : undefined,
+        };
+      }
+
+      const errMsg =
+        typeof resData?.message === "string" && resData.message
+          ? resData.message
+          : `Resend HTTP ${response.status}`;
+      errors.push(`Resend: ${errMsg}`);
+    } catch (resendErr: unknown) {
+      const msg = resendErr instanceof Error ? resendErr.message : "Resend network error";
+      errors.push(`Resend: ${msg}`);
+    }
+  }
+
+  return {
+    success: false,
+    status: "FAILED",
+    provider: resendApiKey ? "RESEND" : smtpUser ? "SMTP" : "NONE",
+    error:
+      errors.join(" | ") ||
+      "No email provider configured (configure SMTP credentials or verified RESEND_API_KEY).",
+  };
+}

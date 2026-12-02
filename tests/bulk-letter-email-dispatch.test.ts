@@ -1,0 +1,155 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { sendOfficialLetterEmail } from "../src/lib/auth/email-service";
+import { emailDeliveryStore } from "../src/lib/documents/email-delivery-store";
+import {
+  dispatchBulkLetterEmails,
+  getBulkEmailDispatchHistory,
+} from "../src/lib/documents/bulk-email-dispatcher";
+
+vi.mock("../src/lib/auth/email-service", async () => {
+  const actual = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
+    "../src/lib/auth/email-service"
+  );
+  return {
+    ...actual,
+    sendOfficialLetterEmail: vi.fn(async (opts) => {
+      if (!opts.to || !opts.to.trim()) {
+        return {
+          success: false,
+          status: "MISSING_EMAIL" as const,
+          provider: "NONE" as const,
+          error: "Candidate record does not have an email address.",
+        };
+      }
+      if (opts.to.includes("bounce")) {
+        return {
+          success: false,
+          status: "FAILED" as const,
+          provider: "RESEND" as const,
+          error: "Mailbox unavailable / bounced recipient.",
+        };
+      }
+      return {
+        success: true,
+        status: "DELIVERED" as const,
+        provider: "RESEND" as const,
+        messageId: `msg_${opts.to}`,
+      };
+    }),
+  };
+});
+
+describe("Bulk Letter Email Dispatch & Delivery History", () => {
+  beforeEach(() => {
+    emailDeliveryStore.clearForTesting();
+    vi.clearAllMocks();
+  });
+
+  it("validates missing and malformed recipient emails honestly without faking delivery", async () => {
+    const realService = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
+      "../src/lib/auth/email-service"
+    );
+    const missing = await realService.sendOfficialLetterEmail({
+      to: "",
+      candidateName: "No Email Student",
+      subject: "Offer Letter",
+      customMessage: "Hello",
+      documentTitle: "INTERNSHIP OFFER LETTER",
+    });
+    expect(missing.success).toBe(false);
+    expect(missing.status).toBe("MISSING_EMAIL");
+
+    const invalid = await realService.sendOfficialLetterEmail({
+      to: "not-an-email",
+      candidateName: "Bad Email Student",
+      subject: "Offer Letter",
+      customMessage: "Hello",
+      documentTitle: "INTERNSHIP OFFER LETTER",
+    });
+    expect(invalid.success).toBe(false);
+    expect(invalid.status).toBe("INVALID_EMAIL");
+  });
+
+  it("dispatches each candidate's personalized letter + PDF to their own Excel email and logs Delivered/Failed/Missing in history", async () => {
+    const data = await dispatchBulkLetterEmails({
+      adminEmail: "akash@akashtechnolabs.com",
+      candidates: [
+        {
+          id: "c1",
+          studentName: "Fenil Patel",
+          salutation: "Mr.",
+          recipientEmail: "fenil.patel@akashtechnolabs.com",
+          internshipPosition: "AI/ML Intern",
+          technology: "AI/ML",
+          commencementDate: "01-06-2026",
+          continueUntilDate: "30-11-2026",
+          documentNumber: "ID-AKT-101",
+        },
+        {
+          id: "c2",
+          studentName: "Raj Sharma",
+          salutation: "Mr.",
+          recipientEmail: "raj.bounce@example.com",
+          internshipPosition: "Full Stack Intern",
+          technology: "Next.js",
+          commencementDate: "15-06-2026",
+          continueUntilDate: "15-12-2026",
+          documentNumber: "ID-AKT-102",
+        },
+        {
+          id: "c3",
+          studentName: "Nupur Verma",
+          salutation: "Ms.",
+          recipientEmail: "",
+          internshipPosition: "Cybersecurity Intern",
+          technology: "Cybersecurity",
+          commencementDate: "01-07-2026",
+          continueUntilDate: "31-12-2026",
+          documentNumber: "ID-AKT-103",
+        },
+      ],
+      options: {
+        templateKey: "INTERNSHIP_OFFER",
+        letterDate: "02-12-2026",
+        saveToRegistry: false,
+      },
+      emailOptions: {
+        subjectTemplate: "Offer Letter for {{student_name}} ({{document_number}})",
+        messageTemplate: "Hello {{name}}, welcome to {{position}} track.",
+        attachPdf: true,
+      },
+    });
+
+    expect(data.success).toBe(true);
+    expect(data.summary).toEqual({
+      total: 3,
+      delivered: 1,
+      failed: 1,
+      missingEmail: 1,
+    });
+
+    // Verify Fenil received Fenil's subject, message, and PDF attachment
+    expect(data.results[0].recipientEmail).toBe("fenil.patel@akashtechnolabs.com");
+    expect(data.results[0].emailSubject).toBe("Offer Letter for Mr. Fenil Patel (ID-AKT-101)");
+    expect(data.results[0].emailMessage).toBe("Hello Fenil Patel, welcome to AI/ML Intern track.");
+    expect(data.results[0].status).toBe("DELIVERED");
+    expect(data.results[0].pdfFilename).toContain("ID-AKT-101_Fenil_Patel");
+
+    // Verify Raj's failed bounce was accurately recorded with error reason
+    expect(data.results[1].status).toBe("FAILED");
+    expect(data.results[1].errorMessage).toContain("bounced");
+    expect(data.results[1].emailMessage).toBe("Hello Raj Sharma, welcome to Full Stack Intern track.");
+
+    // Verify Nupur's missing email was caught honestly
+    expect(data.results[2].status).toBe("MISSING_EMAIL");
+
+    // Verify persisted history + stats
+    const historyPayload = await getBulkEmailDispatchHistory();
+    expect(historyPayload.stats.total).toBe(3);
+    expect(historyPayload.stats.delivered).toBe(1);
+    expect(historyPayload.stats.failed).toBe(1);
+    expect(historyPayload.stats.missingOrInvalid).toBe(1);
+
+    expect(sendOfficialLetterEmail).toHaveBeenCalledTimes(3);
+  });
+});

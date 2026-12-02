@@ -47,7 +47,12 @@ import {
   Users,
   Loader2,
   FileCheck,
+  Mail,
+  Send,
+  Clock,
+  XCircle,
 } from "lucide-react";
+import type { EmailDeliveryRecord } from "@/lib/documents/email-delivery-store";
 import { Button } from "@/components/ui/button";
 import {
   CandidateLetterRow,
@@ -193,7 +198,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   // "FORM"    = Wide 2-Column Editor (Left: Templates & Presets, Right: Variables & Body)
   // "PREVIEW" = Full-screen A4 Letterhead for active candidate
   // "ROSTER"  = Candidate Roster Grid (Search, Inline Edit, Add/Delete, File Upload)
-  const [viewMode, setViewMode] = useState<"SPLIT" | "FORM" | "PREVIEW" | "ROSTER">("SPLIT");
+  const [viewMode, setViewMode] = useState<"SPLIT" | "FORM" | "PREVIEW" | "ROSTER" | "EMAIL_HISTORY">("SPLIT");
 
   // Candidates Spreadsheet Roster
   const [candidates, setCandidates] = useState<CandidateLetterRow[]>([]);
@@ -272,6 +277,29 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
   const [generatedZipBlob, setGeneratedZipBlob] = useState<Blob | null>(null);
   const [generatedZipFilename, setGeneratedZipFilename] = useState<string>("");
   const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Email Dispatch & Delivery History State
+  const [emailSubjectTemplate, setEmailSubjectTemplate] = useState<string>(
+    "Official {{title}} – Akash Technolabs ({{student_name}})"
+  );
+  const [emailMessageTemplate, setEmailMessageTemplate] = useState<string>(
+    "Dear {{name}},\n\nGreetings from Akash Technolabs! Please find attached your official {{title}} for the {{position}} ({{technology}}) program scheduled from {{commencement_date}} to {{continue_until_date}}.\n\nWe look forward to your valued contribution and wish you a productive journey with our team."
+  );
+  const [attachPdfToEmail, setAttachPdfToEmail] = useState<boolean>(true);
+  const [includeLetterBodyInEmail, setIncludeLetterBodyInEmail] = useState<boolean>(false);
+  const [emailDispatchProgress, setEmailDispatchProgress] = useState<{
+    current: number;
+    total: number;
+    currentCandidate: string;
+    currentEmail: string;
+    status: "SENDING" | "DONE" | "ERROR";
+    results: EmailDeliveryRecord[];
+    error?: string;
+  } | null>(null);
+  const [emailHistory, setEmailHistory] = useState<EmailDeliveryRecord[]>([]);
+  const [isLoadingEmailHistory, setIsLoadingEmailHistory] = useState<boolean>(false);
+  const [emailHistoryFilter, setEmailHistoryFilter] = useState<"ALL" | "DELIVERED" | "FAILED" | "MISSING_EMAIL">("ALL");
+  const [emailHistorySearch, setEmailHistorySearch] = useState<string>("");
 
   // Dedicated separated refs to prevent any conflicting input clicks
   const spreadsheetInputRef = useRef<HTMLInputElement>(null);
@@ -407,10 +435,28 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     onClose();
   };
 
+  const fetchEmailHistory = async () => {
+    setIsLoadingEmailHistory(true);
+    try {
+      const res = await fetch("/api/admin/documents/send-email");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.history)) {
+          setEmailHistory(data.history);
+        }
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setIsLoadingEmailHistory(false);
+    }
+  };
+
   // Reset stage to fresh UPLOAD screen whenever modal opens fresh
   useEffect(() => {
     if (isOpen && !prevIsOpenRef.current) {
       handleResetToUpload();
+      fetchEmailHistory();
     }
     prevIsOpenRef.current = isOpen;
   }, [isOpen]);
@@ -918,6 +964,147 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     }
   };
 
+  // Send customized letters + PDF attachments to each candidate's Excel email ID
+  const handleSendBulkEmails = async (targetList?: CandidateLetterRow[]) => {
+    const queue = targetList && targetList.length > 0 ? targetList : candidates;
+    if (queue.length === 0) return;
+
+    const batchId = `batch_${Date.now()}`;
+    const templateDef = LETTER_TEMPLATES.find((t) => t.key === templateKey);
+    const options: BulkGenerationOptions = {
+      templateKey,
+      letterDate: globalLetterDate || letterDate,
+      title: hasGlobalCustomEdit
+        ? letterTitle || templateDef?.defaultTitle
+        : templateDef?.defaultTitle || letterTitle,
+      customDescriptionTemplate: hasGlobalCustomEdit ? globalCustomTemplate : undefined,
+      individualCustomDescriptions:
+        Object.keys(individualCustomBodies).length > 0 ? individualCustomBodies : undefined,
+      individualCustomTitles:
+        Object.keys(individualCustomTitles).length > 0 ? individualCustomTitles : undefined,
+      signatoryName,
+      signatoryRole,
+      universityId,
+      purpose,
+      saveToRegistry,
+    };
+
+    const collected: EmailDeliveryRecord[] = [];
+    setEmailDispatchProgress({
+      current: 0,
+      total: queue.length,
+      currentCandidate: queue[0].studentName,
+      currentEmail: queue[0].recipientEmail || "No email provided",
+      status: "SENDING",
+      results: [],
+    });
+
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const cand = queue[i];
+        setEmailDispatchProgress({
+          current: i + 1,
+          total: queue.length,
+          currentCandidate: cand.studentName,
+          currentEmail: cand.recipientEmail || "No email provided",
+          status: "SENDING",
+          results: [...collected],
+        });
+
+        try {
+          const res = await fetch("/api/admin/documents/send-email", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              candidates: [cand],
+              options,
+              emailOptions: {
+                subjectTemplate: emailSubjectTemplate,
+                messageTemplate: emailMessageTemplate,
+                attachPdf: attachPdfToEmail,
+                includeLetterBodyInEmail,
+              },
+              batchId,
+            }),
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && Array.isArray(data.results) && data.results.length > 0) {
+            collected.push(data.results[0]);
+          } else {
+            collected.push({
+              id: `mail_err_${Date.now()}_${i}`,
+              batchId,
+              candidateId: cand.id,
+              candidateName: `${cand.salutation} ${cand.studentName}`,
+              recipientEmail: cand.recipientEmail || "",
+              documentNumber: cand.documentNumber,
+              documentTitle: options.title || "INTERNSHIP OFFER LETTER",
+              templateType: String(templateKey),
+              emailSubject: emailSubjectTemplate,
+              emailMessage: emailMessageTemplate,
+              status: "FAILED",
+              provider: "NONE",
+              errorMessage: data?.error || `HTTP ${res.status} dispatch failure.`,
+              sentBy: "Admin",
+              sentAt: new Date().toISOString(),
+            });
+          }
+        } catch (netErr: any) {
+          collected.push({
+            id: `mail_net_${Date.now()}_${i}`,
+            batchId,
+            candidateId: cand.id,
+            candidateName: `${cand.salutation} ${cand.studentName}`,
+            recipientEmail: cand.recipientEmail || "",
+            documentNumber: cand.documentNumber,
+            documentTitle: options.title || "INTERNSHIP OFFER LETTER",
+            templateType: String(templateKey),
+            emailSubject: emailSubjectTemplate,
+            emailMessage: emailMessageTemplate,
+            status: "FAILED",
+            provider: "NONE",
+            errorMessage: netErr?.message || "Network error during dispatch.",
+            sentBy: "Admin",
+            sentAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      setEmailDispatchProgress({
+        current: queue.length,
+        total: queue.length,
+        currentCandidate: "Complete",
+        currentEmail: "",
+        status: "DONE",
+        results: collected,
+      });
+
+      const delivered = collected.filter((r) => r.status === "DELIVERED" || r.status === "SENT").length;
+      const failed = collected.length - delivered;
+      setStatusMessage({
+        type: failed === 0 ? "success" : "error",
+        text:
+          failed === 0
+            ? `Successfully delivered all ${delivered} official letter email${delivered === 1 ? "" : "s"}!`
+            : `Email Dispatch Finished: ${delivered} delivered, ${failed} failed or missing email. Review details in Email History.`,
+      });
+
+      await fetchEmailHistory();
+      if (saveToRegistry && onSuccess) onSuccess();
+    } catch (err: any) {
+      setEmailDispatchProgress({
+        current: collected.length,
+        total: queue.length,
+        currentCandidate: "Dispatch Interrupted",
+        currentEmail: "",
+        status: "ERROR",
+        results: collected,
+        error: err?.message || "Email dispatch failed.",
+      });
+    }
+  };
+
   // Filtered Candidates in Roster View
   const filteredCandidates = useMemo(() => {
     if (!searchQuery.trim()) return candidates;
@@ -1225,6 +1412,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     </div>
   );
 
+
+
   // Left Column Controls (Streamlined for Bulk Dispatch)
   const renderLeftControls = () => (
     <div className="space-y-5">
@@ -1365,6 +1554,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       </div>
     </div>
   );
+
+
 
   // Right Column Controls (Matching Screenshots 2, 3, 4)
   const renderRightControls = () => (
@@ -1818,63 +2009,31 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
           )}
         </div>
 
-        {/* Card 7: Document Body & Terms (Full Editable Text) with aligned Individual vs For All toggle */}
+        {/* Card 7: Document Body & Terms (Full Editable Text) with crisp aligned Individual vs For All header */}
         <div className="space-y-2.5">
-          {/* Header Bar: Title on Left | Individual vs For All Toggle & Reset on Right */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <label className="text-xs font-bold text-slate-800 whitespace-nowrap">
-                Document Body &amp; Terms (Full Editable Text)
-              </label>
-              {Object.keys(individualCustomBodies).length > 0 && (
-                <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full whitespace-nowrap">
-                  {Object.keys(individualCustomBodies).length} Individual
-                </span>
-              )}
-              {hasGlobalCustomEdit && (
-                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full whitespace-nowrap">
-                  Global Edit
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 ml-auto">
-              {/* Segmented Toggle: For All vs Individual */}
-              <div
-                role="group"
-                aria-label="Apply custom body edits scope"
-                className="inline-flex items-center bg-slate-100 border border-slate-300 rounded-xl p-0.5 shadow-2xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSwitchEditScope("ALL")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                    editScope === "ALL"
-                      ? "bg-[#0F4C81] text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <Users className="w-3 h-3" />
-                  <span>For All ({candidates.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchEditScope("INDIVIDUAL")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                    editScope === "INDIVIDUAL"
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Individual ({activeCandidate?.studentName?.split(" ")[0] || "Active"})</span>
-                </button>
+          <div className="bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 space-y-2">
+            {/* Row 1: Title + Status Badges on Left | Reset Action on Right */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <label className="text-xs font-bold text-slate-800">
+                  Document Body &amp; Terms (Full Editable Text)
+                </label>
+                {Object.keys(individualCustomBodies).length > 0 && (
+                  <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">
+                    {Object.keys(individualCustomBodies).length} Individual
+                  </span>
+                )}
+                {hasGlobalCustomEdit && (
+                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                    Global Format
+                  </span>
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={handleResetToOfficialTemplate}
-                className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer flex items-center gap-1 shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-500" />
                 <span>
@@ -1884,13 +2043,47 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 </span>
               </button>
             </div>
-          </div>
 
-          <p className="text-[11px] text-slate-500 leading-snug">
-            {editScope === "ALL"
-              ? `Active Scope: For All Candidates (${candidates.length}) — any edits or formatting automatically apply across every candidate using their own Excel Name, Role, Dates, Doc # & University.`
-              : `Active Scope: Individual Only — edits apply strictly to ${activeCandidate?.salutation || ""} ${activeCandidate?.studentName || "this candidate"} without affecting anyone else.`}
-          </p>
+            {/* Row 2: Aligned Scope Segmented Switch + Helper Text */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+              <div
+                role="group"
+                aria-label="Apply custom body edits scope"
+                className="inline-flex items-center bg-white border border-slate-300 rounded-xl p-0.5 shadow-2xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchEditScope("ALL")}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    editScope === "ALL"
+                      ? "bg-[#0F4C81] text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>For All ({candidates.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchEditScope("INDIVIDUAL")}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    editScope === "INDIVIDUAL"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Individual ({activeCandidate?.studentName?.split(" ")[0] || "Active"})</span>
+                </button>
+              </div>
+
+              <span className="text-[11px] text-slate-500 font-medium">
+                {editScope === "ALL"
+                  ? "Edits dynamically sync across all Excel candidates"
+                  : `Edits apply only to ${activeCandidate?.studentName || "this candidate"}`}
+              </span>
+            </div>
+          </div>
 
           <div className="border border-slate-300 rounded-xl overflow-hidden shadow-2xs">
             {/* Full Functional WYSIWYG Markdown Toolbar */}
@@ -2071,6 +2264,137 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
         </div>
       </div>
 
+      {/* Card 8: Direct Email Dispatch & Custom Cover Paragraph (Per-Candidate Excel Email IDs) */}
+      <div className="bg-white rounded-2xl border border-emerald-200/90 p-5 space-y-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <Mail className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                Email Dispatch &amp; Custom Message (Send to Excel Email IDs)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Sends each candidate&apos;s own PDF letter &amp; personalized message directly to their Excel email address.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">
+              {candidates.filter((c) => c.recipientEmail && c.recipientEmail.includes("@")).length} / {candidates.length} Valid Emails
+            </span>
+            {candidates.some((c) => !c.recipientEmail || !c.recipientEmail.includes("@")) && (
+              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                {candidates.filter((c) => !c.recipientEmail || !c.recipientEmail.includes("@")).length} Missing Email
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Email Subject Line (Dynamic per candidate)
+            </label>
+            <input
+              type="text"
+              value={emailSubjectTemplate}
+              onChange={(e) => setEmailSubjectTemplate(e.target.value)}
+              placeholder="e.g. Official {{title}} – Akash Technolabs ({{student_name}})"
+              className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <label className="text-xs font-bold text-slate-700">
+                Email Body / Paragraph Sent with Letter
+              </label>
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  { label: "Name", token: "{{name}}" },
+                  { label: "Title", token: "{{title}}" },
+                  { label: "Role", token: "{{position}}" },
+                  { label: "Tech", token: "{{technology}}" },
+                  { label: "Doc #", token: "{{document_number}}" },
+                ].map((chip) => (
+                  <button
+                    key={chip.token}
+                    type="button"
+                    onClick={() =>
+                      setEmailMessageTemplate((prev) => `${prev}${prev.endsWith(" ") || prev.endsWith("\n") ? "" : " "}${chip.token}`)
+                    }
+                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 cursor-pointer"
+                  >
+                    +{chip.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              rows={4}
+              value={emailMessageTemplate}
+              onChange={(e) => setEmailMessageTemplate(e.target.value)}
+              placeholder="Write the email greeting or custom paragraph to send along with each candidate's official PDF letter..."
+              className="w-full p-3 text-xs font-sans text-slate-800 bg-white border border-slate-300 rounded-xl leading-relaxed focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 font-semibold">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={attachPdfToEmail}
+                  onChange={(e) => setAttachPdfToEmail(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                />
+                <span>Attach Signed Official PDF Letter</span>
+              </label>
+
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeLetterBodyInEmail}
+                  onChange={(e) => setIncludeLetterBodyInEmail(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-300"
+                />
+                <span>Also include full letter text inside email</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeCandidate && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(emailDispatchProgress && emailDispatchProgress.status === "SENDING")}
+                  onClick={() => handleSendBulkEmails([getActiveCandidateSnapshot() || activeCandidate])}
+                  className="text-xs font-bold rounded-xl border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Send to {activeCandidate.studentName.split(" ")[0]}</span>
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                size="sm"
+                disabled={candidates.length === 0 || Boolean(emailDispatchProgress && emailDispatchProgress.status === "SENDING")}
+                onClick={() => handleSendBulkEmails(candidates)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-3.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Send Letters via Email ({candidates.length})</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Database registry checkbox & Action Buttons */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs">
         <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
@@ -2083,7 +2407,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
           <span>Register generated records in Supabase &amp; Candidate Document Portal</span>
         </label>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -2107,6 +2431,16 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
 
           <Button
             type="button"
+            onClick={() => handleSendBulkEmails(candidates)}
+            disabled={candidates.length === 0}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-3.5 py-2"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Send Emails ({candidates.length})</span>
+          </Button>
+
+          <Button
+            type="button"
             onClick={handleExecuteBulkGeneration}
             className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-4 py-2"
           >
@@ -2117,6 +2451,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
       </div>
     </div>
   );
+
+
 
   // Wide 2-Column or Single-Column Form Renderer
   const renderEditorForm = (isWideTwoColumn: boolean = false) => (
@@ -2442,6 +2778,213 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     </div>
   );
 
+  // Email Delivery History & Live Status View (`viewMode === "EMAIL_HISTORY"`)
+  const renderEmailHistoryView = () => {
+    const filteredHistory = emailHistory.filter((item) => {
+      const matchesFilter =
+        emailHistoryFilter === "ALL" ||
+        (emailHistoryFilter === "DELIVERED" && (item.status === "DELIVERED" || item.status === "SENT")) ||
+        (emailHistoryFilter === "FAILED" && item.status === "FAILED") ||
+        (emailHistoryFilter === "MISSING_EMAIL" &&
+          (item.status === "MISSING_EMAIL" || item.status === "INVALID_EMAIL"));
+
+      const q = emailHistorySearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        item.candidateName.toLowerCase().includes(q) ||
+        item.recipientEmail.toLowerCase().includes(q) ||
+        item.documentTitle.toLowerCase().includes(q) ||
+        (item.documentNumber && item.documentNumber.toLowerCase().includes(q)) ||
+        (item.errorMessage && item.errorMessage.toLowerCase().includes(q));
+
+      return matchesFilter && matchesSearch;
+    });
+
+    const deliveredTotal = emailHistory.filter(
+      (r) => r.status === "DELIVERED" || r.status === "SENT"
+    ).length;
+    const failedTotal = emailHistory.filter((r) => r.status === "FAILED").length;
+    const missingTotal = emailHistory.filter(
+      (r) => r.status === "MISSING_EMAIL" || r.status === "INVALID_EMAIL"
+    ).length;
+
+    return (
+      <div className="space-y-4">
+        {/* Summary Stat Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-slate-500 uppercase">Total Dispatched</p>
+            <p className="text-2xl font-black text-slate-900 mt-1">{emailHistory.length}</p>
+          </div>
+          <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-emerald-700 uppercase">Delivered / Sent</p>
+            <p className="text-2xl font-black text-emerald-800 mt-1">{deliveredTotal}</p>
+          </div>
+          <div className="bg-red-50/70 rounded-2xl border border-red-200 p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-red-700 uppercase">Failed / Delivery Issue</p>
+            <p className="text-2xl font-black text-red-800 mt-1">{failedTotal}</p>
+          </div>
+          <div className="bg-amber-50/70 rounded-2xl border border-amber-200 p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-amber-700 uppercase">Missing / Invalid Email</p>
+            <p className="text-2xl font-black text-amber-800 mt-1">{missingTotal}</p>
+          </div>
+        </div>
+
+        {/* Search & Status Filter Bar */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={emailHistorySearch}
+              onChange={(e) => setEmailHistorySearch(e.target.value)}
+              placeholder="Search student, email, doc #, or error..."
+              className="w-full text-xs font-semibold pl-9 pr-3 py-2 border border-slate-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500 bg-slate-50"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
+            {(
+              [
+                { id: "ALL", label: `All (${emailHistory.length})` },
+                { id: "DELIVERED", label: `Delivered (${deliveredTotal})` },
+                { id: "FAILED", label: `Failed (${failedTotal})` },
+                { id: "MISSING_EMAIL", label: `No Email (${missingTotal})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setEmailHistoryFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  emailHistoryFilter === tab.id
+                    ? "bg-[#0F4C81] text-white shadow-xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={fetchEmailHistory}
+              disabled={isLoadingEmailHistory}
+              className="text-xs font-bold rounded-xl cursor-pointer ml-1"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoadingEmailHistory ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+          </div>
+        </div>
+
+        {/* History Table */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                  <th className="py-3 px-4">Candidate &amp; Document</th>
+                  <th className="py-3 px-4">Recipient Email</th>
+                  <th className="py-3 px-4">Subject &amp; Message</th>
+                  <th className="py-3 px-4">Delivery Status</th>
+                  <th className="py-3 px-4">Error / Diagnostic</th>
+                  <th className="py-3 px-4">Sent Time</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-10 text-slate-400">
+                      No email dispatch history found for the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredHistory.map((item) => {
+                    const isDelivered = item.status === "DELIVERED" || item.status === "SENT";
+                    const isMissing = item.status === "MISSING_EMAIL" || item.status === "INVALID_EMAIL";
+                    const matchedCand = candidates.find(
+                      (c) =>
+                        (item.candidateId && c.id === item.candidateId) ||
+                        (item.recipientEmail &&
+                          c.recipientEmail?.toLowerCase().trim() === item.recipientEmail.toLowerCase().trim())
+                    );
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-slate-900 block">{item.candidateName}</span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {item.documentNumber || "Official Letter"} • {item.documentTitle}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-slate-700">
+                          {item.recipientEmail || <span className="text-amber-600 font-semibold">— Missing —</span>}
+                        </td>
+                        <td className="py-3 px-4 max-w-[240px]">
+                          <p className="font-semibold text-slate-800 truncate">{item.emailSubject}</p>
+                          <p className="text-[11px] text-slate-500 line-clamp-1">{item.emailMessage}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          {isDelivered ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {item.status} ({item.provider})
+                            </span>
+                          ) : isMissing ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                              <AlertCircle className="w-3 h-3" />
+                              {item.status === "MISSING_EMAIL" ? "No Email ID" : "Invalid Email"}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">
+                              <XCircle className="w-3 h-3" />
+                              FAILED ({item.provider})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-[230px]">
+                          {isDelivered ? (
+                            <span className="text-[10px] font-mono text-emerald-700">
+                              {item.providerMessageId ? `ID: ${item.providerMessageId}` : "Accepted by mail server"}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-red-700 font-medium leading-snug block">
+                              {item.errorMessage || "Delivery rejected by provider."}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-500 whitespace-nowrap font-mono">
+                          {new Date(item.sentAt).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {matchedCand && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleSendBulkEmails([matchedCand])}
+                              className="h-7 text-[11px] font-bold rounded-lg cursor-pointer"
+                            >
+                              <Send className="w-3 h-3 mr-1 text-emerald-600" />
+                              Resend
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // Dedicated Drag & Drop / File Select Screen (Step 1)
   const renderUploadScreen = () => (
     <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 bg-slate-50/70">
@@ -2623,6 +3166,8 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
     </div>
   );
 
+
+
   if (!isOpen) return null;
 
   return (
@@ -2709,8 +3254,25 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">👥 Candidate Roster ({candidates.length})</span>
+                <span className="hidden sm:inline">👥 Roster ({candidates.length})</span>
                 <span className="sm:hidden">Roster ({candidates.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("EMAIL_HISTORY");
+                  fetchEmailHistory();
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  viewMode === "EMAIL_HISTORY"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">📧 Email History ({emailHistory.length})</span>
+                <span className="sm:hidden">Emails ({emailHistory.length})</span>
               </button>
             </div>
           )}
@@ -2762,6 +3324,17 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                       <span className="hidden md:inline">Download Single PDF</span>
                     </>
                   )}
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={() => handleSendBulkEmails(candidates)}
+                  disabled={candidates.length === 0}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 px-3 py-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Send Emails ({candidates.length})</span>
+                  <span className="md:hidden">Email All</span>
                 </Button>
 
                 <Button
@@ -2972,9 +3545,168 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                 </div>
               </div>
             )}
+
+            {viewMode === "EMAIL_HISTORY" && (
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50/70">
+                <div className="max-w-[1600px] mx-auto">
+                  {renderEmailHistoryView()}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* Email Dispatch Progress & Per-Candidate Status Report Modal */}
+      {emailDispatchProgress && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 w-full max-w-2xl space-y-4 max-h-[88vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  {emailDispatchProgress.status === "SENDING" ? (
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                  ) : emailDispatchProgress.results.some((r) => r.status !== "DELIVERED" && r.status !== "SENT") ? (
+                    <AlertCircle className="w-6 h-6 text-amber-600" />
+                  ) : (
+                    <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {emailDispatchProgress.status === "SENDING"
+                      ? "Dispatching Letters via Email..."
+                      : "Email Dispatch Report"}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {emailDispatchProgress.status === "SENDING"
+                      ? `Sending ${emailDispatchProgress.current} of ${emailDispatchProgress.total}: ${emailDispatchProgress.currentCandidate} (${emailDispatchProgress.currentEmail})`
+                      : `${emailDispatchProgress.results.filter((r) => r.status === "DELIVERED" || r.status === "SENT").length} delivered • ${emailDispatchProgress.results.filter((r) => r.status !== "DELIVERED" && r.status !== "SENT").length} failed or missing email`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmailDispatchProgress(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Progress bar */}
+            <div className="space-y-1">
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div
+                  className="bg-emerald-600 h-2 rounded-full transition-all duration-300"
+                  style={{
+                    width: `${
+                      emailDispatchProgress.total > 0
+                        ? Math.round((emailDispatchProgress.current / emailDispatchProgress.total) * 100)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] font-bold text-slate-500">
+                <span>
+                  {emailDispatchProgress.current} of {emailDispatchProgress.total} processed
+                </span>
+                <span>
+                  {emailDispatchProgress.total > 0
+                    ? Math.round((emailDispatchProgress.current / emailDispatchProgress.total) * 100)
+                    : 0}
+                  %
+                </span>
+              </div>
+            </div>
+
+            {/* Per-candidate status list */}
+            {emailDispatchProgress.results.length > 0 && (
+              <div className="flex-1 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
+                {emailDispatchProgress.results.map((r) => {
+                  const ok = r.status === "DELIVERED" || r.status === "SENT";
+                  return (
+                    <div key={r.id} className="p-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900">{r.candidateName}</p>
+                        <p className="text-[11px] font-mono text-slate-600 truncate">
+                          {r.recipientEmail || "No recipient email"}
+                        </p>
+                        {!ok && r.errorMessage && (
+                          <p className="text-[11px] text-red-700 font-medium mt-1">
+                            Issue: {r.errorMessage}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          ok
+                            ? "bg-emerald-100 text-emerald-800"
+                            : r.status === "MISSING_EMAIL" || r.status === "INVALID_EMAIL"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-800"
+                        }`}
+                      >
+                        {ok ? `✓ ${r.status} (${r.provider})` : r.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {emailDispatchProgress.status !== "SENDING" &&
+                emailDispatchProgress.results.some((r) => r.status === "FAILED") && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const failedIds = new Set(
+                        emailDispatchProgress.results
+                          .filter((r) => r.status === "FAILED")
+                          .map((r) => r.candidateId)
+                      );
+                      const failedCandidates = candidates.filter((c) => failedIds.has(c.id));
+                      if (failedCandidates.length > 0) {
+                        handleSendBulkEmails(failedCandidates);
+                      }
+                    }}
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                    Retry Failed Emails
+                  </Button>
+                )}
+
+              {emailDispatchProgress.status !== "SENDING" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEmailDispatchProgress(null);
+                    setViewMode("EMAIL_HISTORY");
+                    fetchEmailHistory();
+                  }}
+                  className="text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                  Open Full Email History
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setEmailDispatchProgress(null)}
+                className="text-xs font-bold rounded-xl cursor-pointer"
+              >
+                {emailDispatchProgress.status === "SENDING" ? "Hide Progress" : "Done"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Generation Progress Modal / Overlay */}
       {generationProgress && (

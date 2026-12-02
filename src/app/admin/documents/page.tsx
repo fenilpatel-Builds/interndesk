@@ -21,7 +21,11 @@ import {
   Trash2,
   FileUp,
   FileSpreadsheet,
+  Mail,
+  RefreshCw,
+  XCircle,
 } from "lucide-react";
+import type { EmailDeliveryRecord } from "@/lib/documents/email-delivery-store";
 import { DocumentStudioModal } from "@/components/documents/document-studio-modal";
 import { LetterGenerateModal } from "@/components/admin/letter-generate-modal";
 import { BulkLetterModal } from "@/components/admin/bulk-letter-modal";
@@ -54,8 +58,11 @@ export default function AdminDocumentsPage() {
   });
 
   const [filterType, setFilterType] = useState<
-    "ALL" | "PENDING" | "OFFER_LETTER" | "INTERNSHIP_CERTIFICATE"
+    "ALL" | "PENDING" | "OFFER_LETTER" | "INTERNSHIP_CERTIFICATE" | "EMAIL_HISTORY"
   >("ALL");
+  const [emailLogs, setEmailLogs] = useState<EmailDeliveryRecord[]>([]);
+  const [isLoadingEmailLogs, setIsLoadingEmailLogs] = useState(false);
+  const [emailStatusFilter, setEmailStatusFilter] = useState<"ALL" | "DELIVERED" | "FAILED" | "MISSING_EMAIL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStudioDoc, setSelectedStudioDoc] = useState<IssuedDocument | null>(null);
   const [isLetterGenerateOpen, setIsLetterGenerateOpen] = useState(false);
@@ -119,8 +126,22 @@ export default function AdminDocumentsPage() {
       });
   };
 
+  const fetchEmailLogs = () => {
+    setIsLoadingEmailLogs(true);
+    fetch("/api/admin/documents/send-email")
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((data) => {
+        if (Array.isArray(data.history)) {
+          setEmailLogs(data.history);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setIsLoadingEmailLogs(false));
+  };
+
   useEffect(() => {
     fetchDocs();
+    fetchEmailLogs();
   }, []);
 
   const regenerateApprovalDraft = (params: {
@@ -724,10 +745,186 @@ export default function AdminDocumentsPage() {
             >
               Certificates
             </button>
+            <button
+              onClick={() => {
+                setFilterType("EMAIL_HISTORY");
+                fetchEmailLogs();
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+                filterType === "EMAIL_HISTORY"
+                  ? "bg-emerald-600 text-white font-bold shadow-2xs"
+                  : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200"
+              }`}
+            >
+              <Mail className="w-3 h-3" />
+              <span>Email History ({emailLogs.length})</span>
+            </button>
           </div>
         </div>
 
-        {/* Documents Table */}
+        {filterType === "EMAIL_HISTORY" ? (
+          <Card className="border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
+            <div className="p-4 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-slate-800">Bulk Letter Email Delivery Log</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                  {emailLogs.filter((l) => l.status === "DELIVERED" || l.status === "SENT").length} Delivered
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">
+                  {emailLogs.filter((l) => l.status === "FAILED").length} Failed
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                  {emailLogs.filter((l) => l.status === "MISSING_EMAIL" || l.status === "INVALID_EMAIL").length} Missing Email
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(["ALL", "DELIVERED", "FAILED", "MISSING_EMAIL"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setEmailStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      emailStatusFilter === st
+                        ? "bg-[#0F4C81] text-white"
+                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {st === "ALL" ? "All" : st === "MISSING_EMAIL" ? "No Email" : st}
+                  </button>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={fetchEmailLogs}
+                  disabled={isLoadingEmailLogs}
+                  className="h-7 text-[11px] font-bold rounded-lg cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 mr-1 ${isLoadingEmailLogs ? "animate-spin" : ""}`} />
+                  Refresh
+                </Button>
+              </div>
+            </div>
+
+            <CardContent className="p-0 overflow-x-auto">
+              {(() => {
+                const filteredEmails = emailLogs.filter((log) => {
+                  const matchesStatus =
+                    emailStatusFilter === "ALL" ||
+                    (emailStatusFilter === "DELIVERED" && (log.status === "DELIVERED" || log.status === "SENT")) ||
+                    (emailStatusFilter === "FAILED" && log.status === "FAILED") ||
+                    (emailStatusFilter === "MISSING_EMAIL" &&
+                      (log.status === "MISSING_EMAIL" || log.status === "INVALID_EMAIL"));
+                  const q = searchQuery.toLowerCase().trim();
+                  const matchesQ =
+                    !q ||
+                    log.candidateName.toLowerCase().includes(q) ||
+                    log.recipientEmail.toLowerCase().includes(q) ||
+                    log.documentTitle.toLowerCase().includes(q) ||
+                    (log.errorMessage && log.errorMessage.toLowerCase().includes(q));
+                  return matchesStatus && matchesQ;
+                });
+                const emailTotalPages = Math.ceil(filteredEmails.length / pageSize) || 1;
+                const pagedEmails = filteredEmails.slice(
+                  (currentPage - 1) * pageSize,
+                  currentPage * pageSize
+                );
+
+                return (
+                  <>
+                    <table className="w-full text-left text-xs text-slate-600">
+                      <thead className="bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-100">
+                        <tr>
+                          <th className="px-6 py-3 font-bold">Candidate &amp; Letter</th>
+                          <th className="px-4 py-3 font-bold">Recipient Email</th>
+                          <th className="px-4 py-3 font-bold">Email Subject &amp; Message</th>
+                          <th className="px-4 py-3 font-bold">Status</th>
+                          <th className="px-4 py-3 font-bold">Delivery Diagnostic / ID</th>
+                          <th className="px-6 py-3 font-bold text-right">Sent At</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedEmails.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-6 py-10 text-center text-slate-400">
+                              No email dispatch logs match the current filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          pagedEmails.map((log) => {
+                            const ok = log.status === "DELIVERED" || log.status === "SENT";
+                            const missing = log.status === "MISSING_EMAIL" || log.status === "INVALID_EMAIL";
+                            return (
+                              <tr key={log.id} className="hover:bg-slate-50/60">
+                                <td className="px-6 py-3.5">
+                                  <p className="font-bold text-slate-900">{log.candidateName}</p>
+                                  <p className="text-[10px] font-mono text-slate-500">
+                                    {log.documentNumber || "Official Letter"} • {log.documentTitle}
+                                  </p>
+                                </td>
+                                <td className="px-4 py-3.5 font-mono text-[11px] text-slate-700">
+                                  {log.recipientEmail || <span className="text-amber-600">Missing Email</span>}
+                                </td>
+                                <td className="px-4 py-3.5 max-w-[260px]">
+                                  <p className="font-semibold text-slate-800 truncate">{log.emailSubject}</p>
+                                  <p className="text-[11px] text-slate-500 line-clamp-1">{log.emailMessage}</p>
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  {ok ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      {log.status} ({log.provider})
+                                    </span>
+                                  ) : missing ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      {log.status}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">
+                                      <XCircle className="w-3 h-3" />
+                                      FAILED ({log.provider})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 max-w-[240px]">
+                                  {ok ? (
+                                    <span className="text-[10px] font-mono text-emerald-700">
+                                      {log.providerMessageId || "Dispatched"}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-red-700 font-medium">
+                                      {log.errorMessage || "Delivery failed"}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-6 py-3.5 text-right text-[11px] font-mono text-slate-500 whitespace-nowrap">
+                                  {new Date(log.sentAt).toLocaleString()}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                    <PaginationBar
+                      currentPage={currentPage}
+                      totalPages={emailTotalPages}
+                      totalItems={filteredEmails.length}
+                      pageSize={pageSize}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={setPageSize}
+                      pageSizeOptions={[5, 10, 25, 50]}
+                      itemLabel="email logs"
+                    />
+                  </>
+                );
+              })()}
+            </CardContent>
+          </Card>
+        ) : (
+        /* Documents Table */
         <Card className="border-slate-200/90 shadow-2xs rounded-2xl overflow-hidden">
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600">
@@ -885,6 +1082,7 @@ export default function AdminDocumentsPage() {
             itemLabel="documents"
           />
         </Card>
+        )}
       </main>
 
       {/* Admin Letter Generate / Edit Modal */}
@@ -912,6 +1110,7 @@ export default function AdminDocumentsPage() {
         onClose={() => setIsBulkLetterModalOpen(false)}
         onSuccess={() => {
           fetchDocs();
+          fetchEmailLogs();
         }}
       />
 
