@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function POST(req: NextRequest) {
   try {
@@ -64,6 +68,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await syncDocumentsWithSupabase();
     const newDoc = documentStore.createOfferLetter(adminEmail, {
       templateType: templateType || "INTERNSHIP OFFER LETTER (Boy)",
       documentType: documentType || "OFFER_LETTER",
@@ -81,6 +86,8 @@ export async function POST(req: NextRequest) {
       purpose,
       attachedFile,
     });
+
+    await syncDocMutationToSupabase("UPSERT", newDoc);
 
     return NextResponse.json({
       success: true,

@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { isUserAdmin } from "../auth/admin-whitelist";
 import { generateLetterContent, LetterTemplateKey } from "./letter-templates";
+import { createAdminClient } from "../supabase/admin";
 
 export interface OfficialOfferLetter {
   id: string;
@@ -66,7 +67,8 @@ export interface OfficialOfferLetter {
 
 import { resolveDataFilePath } from "../data/storage-path";
 
-const DOCS_FILE = resolveDataFilePath("issued-documents.json");
+const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+const DOCS_FILE = resolveDataFilePath(isTestEnv ? "issued-documents.test.json" : "issued-documents.json");
 
 function ensureDataDirectory() {
   const dir = path.dirname(DOCS_FILE);
@@ -402,9 +404,9 @@ export class DocumentStore {
 
   public getForStudent(email?: string, name?: string): OfficialOfferLetter[] {
     this.docs = loadFromDisk();
-    if (!email && !name) return [];
+    if (!email) return [];
 
-    const cleanEmail = (email || "").toLowerCase().trim();
+    const cleanEmail = email.toLowerCase().trim();
     const cleanName = (name || "")
       .replace(/^(Mr\.|Ms\.)\s*/i, "")
       .toLowerCase()
@@ -416,10 +418,7 @@ export class DocumentStore {
       "fenil8160@gmail.com",
     ]);
 
-    const isFenil =
-      fenilEmails.has(cleanEmail) ||
-      cleanName === "fenil patel" ||
-      cleanName.includes("fenil");
+    const isFenil = fenilEmails.has(cleanEmail);
 
     const matched = this.docs.filter((doc) => {
       const docEmail = doc.recipient_email?.toLowerCase().trim();
@@ -433,18 +432,22 @@ export class DocumentStore {
         if (
           (docEmail && fenilEmails.has(docEmail)) ||
           (docMember && fenilEmails.has(docMember)) ||
-          docName === "fenil patel" ||
-          docName.includes("fenil")
+          docName === "fenil patel"
         ) {
           return true;
         }
       }
 
-      if (cleanEmail && (docEmail === cleanEmail || docMember === cleanEmail)) {
+      if (docEmail && docEmail === cleanEmail) {
         return true;
       }
 
-      if (!docEmail && cleanName && docName && docName === cleanName) {
+      if (docMember && docMember === cleanEmail) {
+        return true;
+      }
+
+      // Only fall back to exact name match if document has neither email nor member_id
+      if (!docEmail && (!docMember || docMember.startsWith("doc-akt-")) && cleanName && docName && docName === cleanName) {
         return true;
       }
 
@@ -569,6 +572,7 @@ export class DocumentStore {
 
     this.docs[idx] = doc;
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("UPSERT", doc);
     return doc;
   }
 
@@ -586,8 +590,10 @@ export class DocumentStore {
         d.id?.toLowerCase().replace(/o/g, "0").replace(/[^a-z0-9]/g, "") === normCleanId
     );
     if (idx === -1) return false;
+    const removed = this.docs[idx];
     this.docs.splice(idx, 1);
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("DELETE", removed.id);
     return true;
   }
 
@@ -785,6 +791,7 @@ export class DocumentStore {
     doc.updated_at = new Date().toISOString();
     this.docs[idx] = doc;
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("UPSERT", doc);
     return doc;
   }
 
@@ -795,8 +802,10 @@ export class DocumentStore {
     this.docs = loadFromDisk();
     const idx = this.docs.findIndex((d) => d.id === id || d.document_number === id);
     if (idx === -1) return false;
+    const removed = this.docs[idx];
     this.docs.splice(idx, 1);
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("DELETE", removed.id);
     return true;
   }
 
@@ -927,6 +936,7 @@ export class DocumentStore {
 
     this.docs.unshift(newDoc);
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("UPSERT", newDoc);
     return newDoc;
   }
 
@@ -942,6 +952,7 @@ export class DocumentStore {
     }
 
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("UPSERT", doc);
     return doc;
   }
 
@@ -1157,6 +1168,7 @@ export class DocumentStore {
 
     this.docs.unshift(newDoc);
     saveToDisk(this.docs);
+    void syncDocMutationToSupabase("UPSERT", newDoc);
     return newDoc;
   }
 
@@ -1173,4 +1185,96 @@ export class DocumentStore {
 }
 
 export const documentStore = new DocumentStore();
+
+/**
+ * Redacts full letter content and attachment metadata for unapproved/pending documents
+ * when returning data to student clients so locked credentials cannot be viewed or exported early.
+ */
+export function redactUnapprovedDocumentForStudent(doc: OfficialOfferLetter): OfficialOfferLetter {
+  const isLocked = doc.status === "PENDING_APPROVAL" || doc.approval_status === "PENDING";
+  if (!isLocked) return doc;
+  return {
+    ...doc,
+    verification_code: "LOCKED-PENDING-APPROVAL",
+    description_content: "",
+    attached_file: undefined,
+    template_data: {
+      ...doc.template_data,
+      validity: "Pending Admin Verification & Release",
+      attached_file: undefined,
+    },
+  };
+}
+
+/**
+ * Syncs a single document mutation (UPSERT / DELETE) to Supabase audit_logs
+ * so document requests & approvals survive across serverless Vercel Lambda instances.
+ */
+export async function syncDocMutationToSupabase(
+  op: "UPSERT" | "DELETE",
+  docOrId: OfficialOfferLetter | string
+): Promise<void> {
+  if (isTestEnv) return;
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return;
+    const supabase = createAdminClient();
+    const entityId = typeof docOrId === "string" ? docOrId : docOrId.id;
+    await supabase.from("audit_logs").insert({
+      actor_role: "SYSTEM",
+      action: op === "UPSERT" ? "DOCUMENT_UPSERT" : "DOCUMENT_DELETE",
+      entity_type: "ISSUED_DOCUMENT",
+      entity_id: entityId,
+      new_status: op === "UPSERT" && typeof docOrId !== "string" ? docOrId.status : "DELETED",
+      metadata: op === "UPSERT" && typeof docOrId !== "string" ? { doc: docOrId } : { deletedId: entityId },
+    });
+  } catch {
+    // Non-blocking fallback
+  }
+}
+
+/**
+ * Replays Supabase ISSUED_DOCUMENT events onto the local/tmp document store
+ * so all serverless Lambda instances share an authoritative view of student requests & admin approvals.
+ */
+export async function syncDocumentsWithSupabase(): Promise<OfficialOfferLetter[]> {
+  const current = loadFromDisk();
+  if (isTestEnv) return current;
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return current;
+
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from("audit_logs")
+      .select("action, entity_id, metadata, created_at")
+      .eq("entity_type", "ISSUED_DOCUMENT")
+      .order("created_at", { ascending: true });
+
+    if (error || !data || data.length === 0) return current;
+
+    const docMap = new Map<string, OfficialOfferLetter>();
+    for (const d of current) {
+      docMap.set(d.id, d);
+    }
+
+    for (const row of data) {
+      const entityId = row.entity_id;
+      const meta = (row.metadata || {}) as { doc?: OfficialOfferLetter };
+      if (row.action === "DOCUMENT_DELETE") {
+        docMap.delete(entityId);
+      } else if (row.action === "DOCUMENT_UPSERT" && meta.doc) {
+        docMap.set(meta.doc.id, meta.doc);
+      }
+    }
+
+    const merged = Array.from(docMap.values()).sort((a, b) =>
+      (b.created_at || "").localeCompare(a.created_at || "")
+    );
+    saveToDisk(merged);
+    return merged;
+  } catch {
+    return current;
+  }
+}
 

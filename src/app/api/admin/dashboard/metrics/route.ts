@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { activityStore } from "@/lib/institute/activity-store";
-import { liveAttendanceStore } from "@/lib/attendance/live-attendance-store";
+import { liveAttendanceStore, loadSupabaseLiveAttendanceOverrides } from "@/lib/attendance/live-attendance-store";
 import { documentStore } from "@/lib/documents/document-store";
 import { getUnifiedStudentList } from "@/lib/students/student-roster";
 
@@ -14,16 +14,27 @@ export async function GET() {
       (s) => s.status === "SUBMITTED" || s.status === "UNDER_REVIEW" || s.status === "NEEDS_REVISION"
     );
 
-    // Fetch real live attendance sessions for all students
+    // Fetch file-based live attendance sessions
     const liveSessions = liveAttendanceStore.getAll();
-    const workingSessions = liveSessions.filter((s) => s.status === "WORKING");
-    const breakSessions = liveSessions.filter((s) => s.status === "ON_BREAK");
-    const completedSessions = liveSessions.filter((s) => s.status === "COMPLETED");
-    const notCheckedInSessions = liveSessions.filter((s) => s.status === "NOT_CHECKED_IN");
+
+    // Fetch Supabase overrides: latest status written by any Lambda instance today
+    const supabaseOverrides = await loadSupabaseLiveAttendanceOverrides();
+
+    // Merge: Supabase wins on any overlapping email
+    const enrichedSessions = liveSessions.map((item) => {
+      const email = item.studentEmail.toLowerCase().trim();
+      const override = supabaseOverrides[email];
+      return override ? { ...item, ...override } : item;
+    });
 
     // Real document counts
     const allDocs = documentStore.getAll();
     const certificates = allDocs.length;
+
+    const workingSessions = enrichedSessions.filter((s) => s.status === "WORKING");
+    const breakSessions = enrichedSessions.filter((s) => s.status === "ON_BREAK");
+    const completedSessions = enrichedSessions.filter((s) => s.status === "COMPLETED");
+    const notCheckedInSessions = enrichedSessions.filter((s) => s.status === "NOT_CHECKED_IN");
 
     const present = workingSessions.length + breakSessions.length + completedSessions.length;
     const working = workingSessions.length;
@@ -85,7 +96,7 @@ export async function GET() {
           notCheckedInPct: `${notCheckedInPct}%`,
         },
       },
-      liveSessions,
+      liveSessions: enrichedSessions,
       recentRegistrations,
       recentSubmissions,
     });

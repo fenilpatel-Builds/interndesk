@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function POST(req: NextRequest) {
   try {
@@ -41,6 +45,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await syncDocumentsWithSupabase();
+    const existing = documentStore.getById(documentId);
     const success = documentStore.rejectDocument(documentId);
 
     if (!success) {
@@ -49,6 +55,8 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    await syncDocMutationToSupabase("DELETE", existing?.id || documentId);
 
     return NextResponse.json({
       success: true,

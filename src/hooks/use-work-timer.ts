@@ -25,6 +25,8 @@ const BASE_STORAGE_KEY = "interndesk_timer_v4";
 const DAILY_TARGET_SECONDS = 8 * 3600; // 8 Hours (28,800s)
 const MAX_DAY_SECONDS = 24 * 3600; // 24 Hours (86,400s maximum day shift)
 
+let cachedAuthEmail = "";
+
 export function getUserEmailFromCookie(): string {
   if (typeof window === "undefined") return "";
   try {
@@ -37,20 +39,22 @@ export function getUserEmailFromCookie(): string {
           let b64 = parts[0].replace(/-/g, "+").replace(/_/g, "/");
           while (b64.length % 4) b64 += "=";
           const payload = JSON.parse(atob(b64));
-          return (payload?.email || "").toLowerCase().trim();
+          const parsedEmail = (payload?.email || "").toLowerCase().trim();
+          if (parsedEmail) return parsedEmail;
         }
       } else {
         const payload = JSON.parse(raw);
-        return (payload?.email || "").toLowerCase().trim();
+        const parsedEmail = (payload?.email || "").toLowerCase().trim();
+        if (parsedEmail) return parsedEmail;
       }
     }
   } catch {}
-  return "";
+  return cachedAuthEmail;
 }
 
-export function getUserStorageKey(baseKey: string): string {
+export function getUserStorageKey(baseKey: string, overrideEmail?: string): string {
   if (typeof window === "undefined") return baseKey;
-  const email = getUserEmailFromCookie();
+  const email = (overrideEmail || getUserEmailFromCookie()).toLowerCase().trim();
   if (email) {
     return `${baseKey}_${email.replace(/[^a-z0-9]/g, "_")}`;
   }
@@ -81,7 +85,7 @@ interface StoredTimerData {
   clockOutVerification?: PunchVerificationData | null;
 }
 
-function notifyLiveAttendance(data: {
+async function notifyLiveAttendance(data: {
   status: SessionStatus;
   clockInTime?: string;
   clockOutTime?: string;
@@ -91,7 +95,20 @@ function notifyLiveAttendance(data: {
   email?: string;
 }) {
   if (typeof window === "undefined") return;
-  const email = data.email || getUserEmailFromCookie();
+  let email = (data.email || getUserEmailFromCookie()).toLowerCase().trim();
+  if (!email) {
+    try {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        if (meData?.user?.email) {
+          email = String(meData.user.email).toLowerCase().trim();
+          cachedAuthEmail = email;
+        }
+      }
+    } catch {}
+  }
+  if (!email) return;
   try {
     fetch("/api/attendance/live", {
       method: "POST",
@@ -211,6 +228,36 @@ export function useWorkTimer() {
       clockOutVerification: null,
     };
   });
+
+  // Resolve session email from /api/auth/me as reliable fallback for OTP/server sessions
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.user?.email) return;
+        const resolved = String(data.user.email).toLowerCase().trim();
+        if (resolved && resolved !== cachedAuthEmail) {
+          cachedAuthEmail = resolved;
+          try {
+            const scopedKey = getUserStorageKey(BASE_STORAGE_KEY, resolved);
+            const raw = localStorage.getItem(scopedKey);
+            const todayStr = getTodayIsoDate();
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed.workDate === todayStr) {
+                setState(parsed);
+              }
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Sync external system clock interval
   useEffect(() => {

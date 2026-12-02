@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function POST(req: Request) {
   try {
@@ -26,6 +30,31 @@ export async function POST(req: Request) {
       );
     }
 
+    await syncDocumentsWithSupabase();
+    const targetDoc = documentStore.getById(documentId);
+    if (!targetDoc) {
+      return NextResponse.json(
+        { error: "Document not found." },
+        { status: 404 }
+      );
+    }
+
+    const sessionEmail = (session.email || "").toLowerCase().trim();
+    const ownerDocs = documentStore.getForStudent(sessionEmail, session.name);
+    if (!ownerDocs.some((d) => d.id === targetDoc.id)) {
+      return NextResponse.json(
+        { error: "Access Denied: You can only accept your own documents." },
+        { status: 403 }
+      );
+    }
+
+    if (targetDoc.status === "PENDING_APPROVAL" || targetDoc.approval_status === "PENDING") {
+      return NextResponse.json(
+        { error: "Document is locked pending administrator verification and approval." },
+        { status: 403 }
+      );
+    }
+
     const acceptedDoc = documentStore.acceptDocument(
       documentId,
       candidateName || session.name
@@ -37,6 +66,8 @@ export async function POST(req: Request) {
         { status: 404 }
       );
     }
+
+    await syncDocMutationToSupabase("UPSERT", acceptedDoc);
 
     return NextResponse.json({
       success: true,

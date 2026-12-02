@@ -92,18 +92,10 @@ export default function AdminDocumentsPage() {
             rawDoc: d,
           }));
 
-          setDocuments((prev) => {
-            const serverIds = new Set(mapped.map((m: any) => m.id));
-            const serverNums = new Set(mapped.map((m: any) => m.docNumber));
-            const unsynced = prev.filter(
-              (p) => !serverIds.has(p.id) && !serverNums.has(p.docNumber)
-            );
-            const combined = [...unsynced, ...mapped];
-            try {
-              localStorage.setItem("admin_documents_cache", JSON.stringify(combined));
-            } catch {}
-            return combined;
-          });
+          setDocuments(mapped);
+          try {
+            localStorage.setItem("admin_documents_cache", JSON.stringify(mapped));
+          } catch {}
         }
       })
       .catch(() => {

@@ -102,6 +102,15 @@ export const KNOWN_STUDENT_PROFILES: Record<
 };
 
 /**
+ * Emails that must be excluded from student lists entirely.
+ * These are test/alias/legacy accounts that are NOT real student profiles.
+ */
+const EXCLUDED_STUDENT_EMAILS = new Set([
+  "accdummyakshat002@gmail.com",
+  "fenil.patel@akashtechnolabs.com", // alias email - real account is huntarmy001@gmail.com
+]);
+
+/**
  * Single Unified Service for resolving all registered students from local store & Supabase DB.
  * Excludes administrators and permanently filters out Priya Sharma.
  */
@@ -126,6 +135,7 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
     const email = a.email.toLowerCase().trim();
     if (isUserAdmin(email) || a.role !== "STUDENT") return false;
     if (email.includes("priya") || a.name.toLowerCase().includes("priya")) return false;
+    if (EXCLUDED_STUDENT_EMAILS.has(email)) return false;
     return true;
   });
 
@@ -150,6 +160,7 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
           if (!email || isUserAdmin(email)) continue;
           if (email.includes("priya") || (u.user_metadata?.full_name || "").toLowerCase().includes("priya")) continue;
           if (u.user_metadata?.role === "ADMIN" || u.user_metadata?.role === "SUPER_ADMIN" || u.user_metadata?.role === "ORG_ADMIN") continue;
+          if (EXCLUDED_STUDENT_EMAILS.has(email)) continue;
 
           const rawMetaName = u.user_metadata?.full_name || u.user_metadata?.name;
           const known = KNOWN_STUDENT_PROFILES[email];
@@ -201,6 +212,7 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
             if (!email || isUserAdmin(email)) continue;
             if (email.includes("priya") || (p.full_name || "").toLowerCase().includes("priya")) continue;
             if (p.role === "ADMIN" || p.role === "SUPER_ADMIN" || p.role === "ORG_ADMIN") continue;
+            if (EXCLUDED_STUDENT_EMAILS.has(email)) continue;
 
             if (mergedMap.has(email)) {
               const item = mergedMap.get(email)!;

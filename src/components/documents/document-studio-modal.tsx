@@ -364,6 +364,9 @@ export function DocumentStudioModal({
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const handleDownloadPdf = async () => {
+    if (!isAdmin && isPendingApproval) {
+      return;
+    }
     setIsDownloadingPdf(true);
     try {
       if (isOfferLetter) {
@@ -576,8 +579,8 @@ export function DocumentStudioModal({
               </a>
             )}
 
-            {/* Offer Letter Candidate Acceptance Button in Top Bar (Only shown to students, NOT admins!) */}
-            {!isAdmin && isOfferLetter && !isAccepted && (
+            {/* Offer Letter Candidate Acceptance Button in Top Bar (Only shown to students after Admin approval, NOT admins!) */}
+            {!isAdmin && isOfferLetter && !isAccepted && !isPendingApproval && (
               <Button
                 id="studio-accept-offer-btn"
                 size="sm"
@@ -602,36 +605,51 @@ export function DocumentStudioModal({
             )}
 
             {/* Direct PDF Download */}
-            <Button
-              id="studio-download-pdf-btn"
-              size="sm"
-              disabled={isDownloadingPdf}
-              onClick={handleDownloadPdf}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-8 px-3 cursor-pointer shadow-xs flex items-center gap-1.5"
-            >
-              {isDownloadingPdf ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Downloading PDF...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download PDF</span>
-                </>
-              )}
-            </Button>
+            {!isAdmin && isPendingApproval ? (
+              <Button
+                id="studio-download-pdf-btn"
+                size="sm"
+                disabled
+                className="opacity-50 cursor-not-allowed bg-slate-800 text-slate-400 text-xs font-bold rounded-xl h-8 px-3 flex items-center gap-1.5"
+                title="Locked until approved by Akash Technolabs Admin"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>PDF Locked</span>
+              </Button>
+            ) : (
+              <Button
+                id="studio-download-pdf-btn"
+                size="sm"
+                disabled={isDownloadingPdf}
+                onClick={handleDownloadPdf}
+                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl h-8 px-3 cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                {isDownloadingPdf ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Downloading PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </>
+                )}
+              </Button>
+            )}
 
             {/* Print / Save PDF */}
-            <Button
-              id="studio-print-btn"
-              size="sm"
-              onClick={handlePrint}
-              className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl h-8 px-3 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5 mr-1" />
-              Print
-            </Button>
+            {!(!isAdmin && isPendingApproval) && (
+              <Button
+                id="studio-print-btn"
+                size="sm"
+                onClick={handlePrint}
+                className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl h-8 px-3 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 mr-1" />
+                Print
+              </Button>
+            )}
 
             {/* Copy Verification Link */}
             <Button
@@ -690,8 +708,8 @@ export function DocumentStudioModal({
             id="document-studio-canvas"
             className="w-full max-w-3xl bg-white shadow-xl rounded-2xl border-4 border-slate-200 text-slate-900 transition-all relative mb-12"
           >
-            {/* Diagonal Watermark for Unreleased Drafts */}
-            {isPendingApproval && (
+            {/* Diagonal Watermark for Unreleased Drafts (Admin Draft View) */}
+            {isAdmin && isPendingApproval && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20 overflow-hidden">
                 <div className="transform -rotate-25 text-red-500/20 border-8 border-dashed border-red-500/30 font-black text-2xl sm:text-4xl tracking-widest px-6 py-4 rounded-3xl uppercase select-none text-center">
                   UNRELEASED DRAFT • AWAITING HR APPROVAL
@@ -699,7 +717,25 @@ export function DocumentStudioModal({
               </div>
             )}
 
-            {isTranscript ? (
+            {!isAdmin && isPendingApproval ? (
+              <div className="p-10 sm:p-16 text-center space-y-4">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto shadow-xs">
+                  <Lock className="w-8 h-8" />
+                </div>
+                <div className="space-y-2 max-w-md mx-auto">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                    <Clock className="w-3.5 h-3.5" />
+                    Pending Admin Approval
+                  </span>
+                  <h3 className="text-lg font-black text-slate-900">
+                    Official Document Locked
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    This credential ({doc.title}) is currently in the Akash Technolabs Administrative Verification Queue. Document preview and PDF download remain locked until verified and approved by CEO Akash Padhiyar.
+                  </p>
+                </div>
+              </div>
+            ) : isTranscript ? (
               // ================= OFFICIAL PERFORMANCE TRANSCRIPT & SKILL DOSSIER =================
               <div className="p-6 sm:p-10 space-y-6 relative bg-white">
                 {/* Institutional Letterhead Header */}
@@ -1905,7 +1941,7 @@ export function DocumentStudioModal({
           </div>
 
           <div className="flex items-center gap-2">
-            {!isAdmin && isOfferLetter && !isAccepted && (
+            {!isAdmin && isOfferLetter && !isAccepted && !isPendingApproval && (
               <Button
                 size="sm"
                 onClick={() => setIsSignModalOpen(true)}
@@ -1923,24 +1959,35 @@ export function DocumentStudioModal({
             >
               Close Studio
             </Button>
-            <Button
-              size="sm"
-              disabled={isDownloadingPdf}
-              onClick={handleDownloadPdf}
-              className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-            >
-              {isDownloadingPdf ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Downloading PDF...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5 mr-1.5" />
-                  <span>Download Official PDF</span>
-                </>
-              )}
-            </Button>
+            {!isAdmin && isPendingApproval ? (
+              <Button
+                size="sm"
+                disabled
+                className="bg-slate-200 text-slate-500 rounded-xl text-xs font-bold cursor-not-allowed flex items-center gap-1.5"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Download Locked</span>
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                disabled={isDownloadingPdf}
+                onClick={handleDownloadPdf}
+                className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+              >
+                {isDownloadingPdf ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Downloading PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5 mr-1.5" />
+                    <span>Download Official PDF</span>
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         </div>
 

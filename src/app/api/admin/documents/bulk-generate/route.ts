@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
-import { documentStore, OfficialOfferLetter } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  OfficialOfferLetter,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 import { CandidateLetterRow, BulkGenerationOptions, interpolateCustomTemplate } from "@/lib/documents/bulk-letter-engine";
 import { LETTER_TEMPLATES, LetterTemplateKey } from "@/lib/documents/letter-templates";
 
@@ -58,6 +63,7 @@ export async function POST(req: NextRequest) {
     const letterTitle = options?.title || templateDef?.defaultTitle || "INTERNSHIP OFFER LETTER";
     const letterDate = options?.letterDate || new Date().toLocaleDateString("en-GB").replace(/\//g, "-");
 
+    await syncDocumentsWithSupabase();
     const createdDocuments: OfficialOfferLetter[] = [];
 
     for (const cand of candidates) {
@@ -83,6 +89,7 @@ export async function POST(req: NextRequest) {
         purpose: "Academic Internship Fulfillment",
       });
 
+      await syncDocMutationToSupabase("UPSERT", doc);
       createdDocuments.push(doc);
     }
 

@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
 import { isUserAdmin } from "@/lib/auth/admin-whitelist";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,10 +46,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Document ID is required." }, { status: 400 });
     }
 
+    await syncDocumentsWithSupabase();
     const updatedDoc = documentStore.updateDocument(documentId, adminEmail, updates || body);
     if (!updatedDoc) {
       return NextResponse.json({ error: "Document not found or could not be updated." }, { status: 404 });
     }
+
+    await syncDocMutationToSupabase("UPSERT", updatedDoc);
 
     return NextResponse.json({
       success: true,

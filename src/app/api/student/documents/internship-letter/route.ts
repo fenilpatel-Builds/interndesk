@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  redactUnapprovedDocumentForStudent,
+  syncDocMutationToSupabase,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,18 +19,20 @@ export async function GET(req: NextRequest) {
 
     const session = safeParseSession(token);
     const searchParams = req.nextUrl.searchParams;
-    const email = searchParams.get("email") || session?.email;
+    const email = session?.email || searchParams.get("email");
     const type = searchParams.get("type") || undefined;
 
     if (!email) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
+    await syncDocumentsWithSupabase();
     const hasRequested = documentStore.hasStudentRequestedInternshipLetter(email, type);
-    const document = documentStore.getInternshipLetterForStudent(email, type);
-    const isApproved = document
-      ? document.status === "ISSUED" || document.approval_status === "APPROVED"
+    const rawDoc = documentStore.getInternshipLetterForStudent(email, type);
+    const isApproved = rawDoc
+      ? rawDoc.status === "ISSUED" || rawDoc.status === "ACCEPTED" || rawDoc.approval_status === "APPROVED"
       : false;
+    const document = rawDoc ? redactUnapprovedDocumentForStudent(rawDoc) : null;
 
     return NextResponse.json({
       success: true,
@@ -52,8 +59,8 @@ export async function POST(req: NextRequest) {
     const session = safeParseSession(token);
     const body = await req.json();
 
-    const email = body.studentEmail || session?.email;
-    const name = body.studentName || session?.name || "Student Intern";
+    const email = session?.email || body.studentEmail;
+    const name = session?.name || body.studentName || "Student Intern";
     const purpose = body.purpose || "Academic Verification & Degree Practicum Credit";
     const technology = body.technology || "AI & Full Stack Enterprise Systems";
     const salutation = body.salutation === "Ms." ? "Ms." : "Mr.";
@@ -64,6 +71,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Student email is required" }, { status: 400 });
     }
 
+    await syncDocumentsWithSupabase();
     const documentType = body.documentType || "OFFER_LETTER";
     const title = body.title;
 
@@ -73,7 +81,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: false,
         error: `Single-Issuance Policy: You have already submitted a request for this credential (${documentType}). Each student is allowed one request per document type.`,
-        document: existingDoc,
+        document: existingDoc ? redactUnapprovedDocumentForStudent(existingDoc) : null,
       }, { status: 409 });
     }
 
@@ -90,10 +98,12 @@ export async function POST(req: NextRequest) {
       immediateApproval: false, // Strict: Requires Admin Verification & Approval
     });
 
+    await syncDocMutationToSupabase("UPSERT", document);
+
     return NextResponse.json({
       success: true,
       message: `${document.title} request submitted. Awaiting verification and sign-off by Akash Technolabs Admin.`,
-      document,
+      document: redactUnapprovedDocumentForStudent(document),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to process request";

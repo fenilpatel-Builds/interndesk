@@ -24,92 +24,11 @@ import {
 } from "lucide-react";
 import { DocumentStudioModal } from "@/components/documents/document-studio-modal";
 import { IssuedDocument } from "@/types/multitenant";
-import { multiTenantStore } from "@/lib/multitenant/store";
 import {
   downloadAkashOfferLetterPdf,
   isFemaleCandidate,
   deriveTrackTechnology,
 } from "@/lib/documents/akash-pdf-generator";
-
-const STUDENT_DOCUMENTS: IssuedDocument[] = [
-  {
-    id: "doc-akt-offer-fenil-01",
-    organization_id: "org-akash-01",
-    member_id: "usr-student-fenil",
-    document_number: "ID-AKT-2026-OF01",
-    document_type: "OFFER_LETTER",
-    title: "OFFICIAL INTERNSHIP OFFER LETTER",
-    recipient_name: "Mr. Fenil Patel",
-    recipient_role: "AI & Machine Learning Engineering Intern",
-    issued_date: "05-11-2026",
-    status: "ISSUED",
-    verification_code: "VRF-AKT-2026-OF01",
-    template_type: "INTERNSHIP OFFER LETTER (Boy)",
-    description_content:
-      "This is to inform that Mr. Fenil Patel has been selected for an internship at Akash Technolabs as a AI & Machine Learning Engineering Intern. His internship will commence on 3rd August 2026 and continue until 1st April 2027.\n\nDuring the internship period, he will work on AI & Machine Learning Engineering technology and will be involved in projects and assignments designed to enhance his technical knowledge and practical skills. He is expected to maintain a professional attitude, follow the company's policies and guidelines, and perform his assigned responsibilities with sincerity and dedication throughout the internship.\n\nUpon successful completion of the internship, he will be awarded an Internship Completion Certificate based on his performance and adherence to the company's rules and regulations.\n\nWe are pleased to welcome him to Akash Technolabs and wish him a successful and enriching internship experience.",
-    template_data: {
-      salutation: "Mr.",
-      student_name: "Fenil Patel",
-      organization_name: "Akash Technolabs",
-      organization_type: "CORPORATE",
-      organization_logo: "/images/akash-technolabs-header-logo.png",
-      organization_address:
-        "202, Aarya Arcade, Above Passport Seva Kendra, Mithakhali Six Road, Navrangpura, Ahmedabad-09.",
-      organization_website: "www.akashtechnolabs.com",
-      contact_email: "info@akashtechnolabs.com",
-      contact_phone: "+91 99786 21654",
-      signatory_name: "Akash Padhiyar",
-      signatory_title: "CEO",
-      program_or_track: "AI & Machine Learning Engineering technology",
-      commencement_date: "3rd August 2026",
-      continue_until_date: "1st April 2027",
-      technology: "AI & Machine Learning Engineering",
-      brand_color: "#dc2626",
-      secondary_color: "#1e3a8a",
-      is_akash_template: true,
-      validity: "Active / Verified Credential",
-      university: "GTU",
-    },
-    created_at: "2026-10-30T10:00:00Z",
-  },
-  {
-    id: "doc-akt-cert-fenil-01",
-    organization_id: "org-akash-01",
-    member_id: "usr-student-fenil",
-    document_number: "ID-AKT-2026-CERT01",
-    document_type: "COMPLETION_CERTIFICATE",
-    title: "Certificate of Internship Excellence",
-    recipient_name: "Fenil Patel",
-    recipient_role: "AI/ML Intern",
-    issued_date: "15-10-2026",
-    status: "ISSUED",
-    verification_code: "VRF-AKT-8918-EXC",
-    template_data: {
-      salutation: "Mr.",
-      student_name: "Fenil Patel",
-      organization_name: "Akash Technolabs",
-      organization_type: "CORPORATE",
-      organization_logo: "/images/akash-technolabs-header-logo.png",
-      organization_address:
-        "202, Aarya Arcade, Above Passport Seva Kendra, Mithakhali Six Road, Navrangpura, Ahmedabad-09.",
-      organization_website: "www.akashtechnolabs.com",
-      contact_email: "info@akashtechnolabs.com",
-      contact_phone: "+91 99786 21654",
-      signatory_name: "Akash Padhiyar",
-      signatory_title: "CEO",
-      program_or_track: "AI & Machine Learning Engineering technology",
-      commencement_date: "3rd August 2026",
-      continue_until_date: "1st April 2027",
-      technology: "AI & Machine Learning Engineering",
-      brand_color: "#dc2626",
-      secondary_color: "#1e3a8a",
-      is_akash_template: true,
-      validity: "Active / Verified Credential",
-      university: "GTU",
-    },
-    created_at: "2026-10-15T12:00:00Z",
-  },
-];
 
 function formatDateOrdinal(isoDate: string): string {
   if (!isoDate) return "";
@@ -141,6 +60,12 @@ function formatDateOrdinal(isoDate: string): string {
 
 import { parseClientSessionCookie } from "@/lib/auth/client-session";
 
+function getScopedCacheKey(email?: string | null): string | null {
+  const clean = (email || "").toLowerCase().trim();
+  if (!clean) return null;
+  return `student_documents_cache_${clean.replace(/[^a-z0-9]/g, "_")}`;
+}
+
 export default function StudentDocumentsPage() {
   const [activeTab, setActiveTab] = useState<"ALL" | "OFFER" | "INTERN" | "CERT" | "TRANSCRIPT">("ALL");
   const [selectedStudioDoc, setSelectedStudioDoc] = useState<IssuedDocument | null>(null);
@@ -151,10 +76,14 @@ export default function StudentDocumentsPage() {
   const [apiDocs, setApiDocs] = useState<IssuedDocument[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("student_documents_cache");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const session = parseClientSessionCookie();
+        const key = getScopedCacheKey(session?.email);
+        if (key) {
+          const cached = localStorage.getItem(key);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) return parsed;
+          }
         }
       } catch {}
     }
@@ -190,113 +119,88 @@ export default function StudentDocumentsPage() {
 
     let active = true;
 
-    // Fetch auth me to get live profile details
+    const loadStudentDocuments = (emailOverride?: string) => {
+      const headers: HeadersInit = emailOverride ? { "x-user-email": emailOverride } : {};
+      fetch("/api/student/documents", { headers })
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load"))))
+        .then((data) => {
+          if (active && Array.isArray(data.documents)) {
+            setApiDocs(data.documents);
+            const key = getScopedCacheKey(emailOverride || session?.email);
+            if (key) {
+              try {
+                localStorage.setItem(key, JSON.stringify(data.documents));
+              } catch {}
+            }
+          }
+        })
+        .catch(() => {});
+
+      const query = emailOverride ? `?email=${encodeURIComponent(emailOverride)}` : "";
+      fetch(`/api/student/documents/internship-letter${query}`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load letter status"))))
+        .then((data) => {
+          if (active && data) {
+            const doc = data.document || data.letter || null;
+            const isAppr =
+              !!data.isApproved ||
+              (doc ? doc.status === "ISSUED" || doc.status === "ACCEPTED" || doc.approval_status === "APPROVED" : false);
+            setInternshipRequestStatus({
+              hasRequested: !!data.hasRequested,
+              canRequest: !data.hasRequested,
+              isApproved: isAppr,
+              letter: doc,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    // Fetch auth me to get live profile details (handles OTP / HttpOnly cookie sessions too)
     fetch("/api/auth/me")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data?.user?.name) {
+        if (!active) return;
+        if (data?.user?.name) {
           setStudentName(data.user.name);
-          setCurrentUser((prev: any) => ({ ...prev, name: data.user.name, email: data.user.email }));
         }
-      })
-      .catch(() => {});
-
-    fetch("/api/student/documents")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load"))))
-      .then((data) => {
-        if (active && Array.isArray(data.documents)) {
-          setApiDocs((prev) => {
-            const serverIds = new Set(data.documents.map((d: any) => d.id));
-            const serverNums = new Set(data.documents.map((d: any) => d.document_number));
-            const unsynced = prev.filter(
-              (p) => !serverIds.has(p.id) && !serverNums.has(p.document_number)
-            );
-            const combined = [...data.documents, ...unsynced];
-            try {
-              localStorage.setItem("student_documents_cache", JSON.stringify(combined));
-            } catch {}
-            return combined;
-          });
+        if (data?.user?.email) {
+          setCurrentUser((prev: any) => ({ ...prev, name: data.user.name, email: data.user.email }));
+          loadStudentDocuments(data.user.email);
+        } else if (session?.email) {
+          loadStudentDocuments(session.email);
         }
       })
       .catch(() => {
-        try {
-          const cached = localStorage.getItem("student_documents_cache");
-          if (cached) {
-            setApiDocs(JSON.parse(cached));
-          }
-        } catch {}
-      });
-
-    // Check one-time document request status
-    fetch("/api/student/documents/internship-letter")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load letter status"))))
-      .then((data) => {
-        if (active && data) {
-          const doc = data.document || data.letter || null;
-          const isAppr =
-            !!data.isApproved ||
-            (doc ? doc.status === "ISSUED" || doc.approval_status === "APPROVED" : false);
-          setInternshipRequestStatus({
-            hasRequested: !!data.hasRequested,
-            canRequest: !data.hasRequested,
-            isApproved: isAppr,
-            letter: doc,
-          });
-          if (doc) {
-            setApiDocs((prev) => {
-              const updated = prev.some(
-                (d) => d.id === doc.id || d.document_number === doc.document_number
-              )
-                ? prev.map((d) =>
-                    d.id === doc.id || d.document_number === doc.document_number ? doc : d
-                  )
-                : [doc, ...prev];
-              try {
-                localStorage.setItem("student_documents_cache", JSON.stringify(updated));
-              } catch {}
-              return updated;
-            });
-          }
+        if (session?.email) {
+          loadStudentDocuments(session.email);
         }
-      })
-      .catch(() => {});
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  const isFenilUser =
-    currentUser?.email?.includes("fenil") ||
-    currentUser?.name?.toLowerCase().includes("fenil") ||
-    currentUser?.email === "huntarmy001@gmail.com" ||
-    !currentUser?.email;
+  const fenilEmails = new Set([
+    "fenil.patel@akashtechnolabs.com",
+    "huntarmy001@gmail.com",
+    "fenil8160@gmail.com",
+  ]);
+  const cleanCurrentEmail = (currentUser?.email || "").toLowerCase().trim();
+  const isFenilUser = Boolean(cleanCurrentEmail && fenilEmails.has(cleanCurrentEmail));
 
-  // Combine pre-seeded student documents with live API documents ensuring canonical offer letter and certificate are ALWAYS present and never disappear on refresh
-  const combinedDocsMap = new Map<string, IssuedDocument>();
-  if (isFenilUser) {
-    STUDENT_DOCUMENTS.forEach((d) => combinedDocsMap.set(d.document_number, d));
-  }
-  apiDocs.forEach((d) => {
-    combinedDocsMap.set(d.document_number || d.id, d);
-  });
-  const baseDocs = Array.from(combinedDocsMap.values());
-
-  const docsList = baseDocs.map((doc) => {
-    let name = studentName || doc.recipient_name;
-    if (isFenilUser && (!name || name === "Student Intern")) {
-      name = "Mr. Fenil Patel";
+  // Strictly scope documents to the logged-in student's own records returned by the server
+  const docsList = apiDocs.filter((doc: any) => {
+    if (!cleanCurrentEmail) return false;
+    const docEmail = (doc.recipient_email || "").toLowerCase().trim();
+    const docMember = (doc.member_id || "").toLowerCase().trim();
+    if (isFenilUser) {
+      if ((docEmail && fenilEmails.has(docEmail)) || (docMember && fenilEmails.has(docMember))) {
+        return true;
+      }
     }
-    if (doc.recipient_name?.startsWith("Mr.") && !name.startsWith("Mr.")) {
-      name = `Mr. ${name}`;
-    } else if (doc.recipient_name?.startsWith("Ms.") && !name.startsWith("Ms.")) {
-      name = `Ms. ${name}`;
-    }
-    return {
-      ...doc,
-      recipient_name: name,
-    };
+    return docEmail === cleanCurrentEmail || docMember === cleanCurrentEmail;
   });
 
   const filteredDocs = docsList.filter((doc) => {
@@ -342,8 +246,21 @@ export default function StudentDocumentsPage() {
     `https://interndesk.io/verify/${certificateDoc?.document_number || "ID-AKT-2026-CERT01"}`
   )}&certId=${encodeURIComponent(certificateDoc?.document_number || "ID-AKT-2026-CERT01")}`;
 
-  const approvedCount = docsList.filter((d) => d.status === "ISSUED").length;
-  const pendingCount = docsList.filter((d) => d.status === "PENDING_APPROVAL").length;
+  const approvedCount = docsList.filter(
+    (d) => d.status === "ISSUED" || d.status === "ACCEPTED"
+  ).length;
+  const pendingCount = docsList.filter(
+    (d) => d.status === "PENDING_APPROVAL" || (d as any).approval_status === "PENDING"
+  ).length;
+
+  const hasDocTypeRequested = (typeKey: string) =>
+    docsList.some((d) => {
+      const dt = String(d.document_type || "").toUpperCase();
+      if (typeKey === "OFFER_LETTER") {
+        return dt === "OFFER_LETTER" || dt === "INTERNSHIP_LETTER";
+      }
+      return dt === typeKey.toUpperCase();
+    });
 
   const handleConfirmInternshipLetterRequest = async () => {
     if (!startDate) {
@@ -352,6 +269,10 @@ export default function StudentDocumentsPage() {
     }
     if (!endDate) {
       setRequestMessage("Please select the Ending Date.");
+      return;
+    }
+    if (hasDocTypeRequested(requestDocType)) {
+      setRequestMessage("Single-Issuance Policy: You have already submitted a request for this document type.");
       return;
     }
     setIsRequesting(true);
@@ -386,18 +307,25 @@ export default function StudentDocumentsPage() {
       const data = await res.json();
       if (data.success && data.document) {
         const isAppr =
-          data.document.status === "ISSUED" || data.document.approval_status === "APPROVED";
-        setInternshipRequestStatus({
-          hasRequested: true,
-          canRequest: false,
-          isApproved: isAppr,
-          letter: data.document,
-        });
+          data.document.status === "ISSUED" ||
+          data.document.status === "ACCEPTED" ||
+          data.document.approval_status === "APPROVED";
+        if (requestDocType === "OFFER_LETTER") {
+          setInternshipRequestStatus({
+            hasRequested: true,
+            canRequest: false,
+            isApproved: isAppr,
+            letter: data.document,
+          });
+        }
         setApiDocs((prev) => {
           const updated = [data.document, ...prev.filter((d) => d.id !== data.document.id)];
-          try {
-            localStorage.setItem("student_documents_cache", JSON.stringify(updated));
-          } catch {}
+          const key = getScopedCacheKey(currentUser?.email);
+          if (key) {
+            try {
+              localStorage.setItem(key, JSON.stringify(updated));
+            } catch {}
+          }
           return updated;
         });
         setShowRequestDialog(false);
@@ -412,6 +340,10 @@ export default function StudentDocumentsPage() {
   };
 
   const handleDirectStudentDownload = async (doc: IssuedDocument) => {
+    const isLocked = doc.status === "PENDING_APPROVAL" || (doc as any).approval_status === "PENDING";
+    if (isLocked) {
+      return;
+    }
     const dt = String(doc.document_type || "");
     if (
       dt === "OFFER_LETTER" ||
@@ -471,11 +403,12 @@ export default function StudentDocumentsPage() {
           <Button
             id="launch-certificate-studio-btn"
             size="sm"
-            onClick={() => setSelectedStudioDoc(certificateDoc)}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs h-9 px-4 cursor-pointer shadow-xs self-start sm:self-auto"
+            disabled={!certificateDoc}
+            onClick={() => certificateDoc && setSelectedStudioDoc(certificateDoc)}
+            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs h-9 px-4 cursor-pointer shadow-xs self-start sm:self-auto"
           >
-            <Eye className="w-3.5 h-3.5 mr-1.5" />
-            Launch Certificate Studio
+            {certificateDoc ? <Eye className="w-3.5 h-3.5 mr-1.5" /> : <Lock className="w-3.5 h-3.5 mr-1.5" />}
+            {certificateDoc ? "Launch Certificate Studio" : "Certificate Locked"}
           </Button>
         </div>
 
@@ -623,27 +556,29 @@ export default function StudentDocumentsPage() {
                   </Button>
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("COMPLETION_CERTIFICATE")}
                     onClick={() => {
                       setRequestDocType("COMPLETION_CERTIFICATE");
                       setShowRequestDialog(true);
                     }}
                     variant="outline"
-                    className="border-amber-400/40 text-amber-300 hover:bg-amber-400/10 font-bold text-xs rounded-xl h-9 px-3 cursor-pointer flex items-center gap-1.5"
+                    className="border-amber-400/40 text-amber-300 hover:bg-amber-400/10 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs rounded-xl h-9 px-3 cursor-pointer flex items-center gap-1.5"
                   >
                     <Award className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Request Certificate</span>
+                    <span>{hasDocTypeRequested("COMPLETION_CERTIFICATE") ? "Certificate Requested" : "Request Certificate"}</span>
                   </Button>
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("NOC")}
                     onClick={() => {
                       setRequestDocType("NOC");
                       setShowRequestDialog(true);
                     }}
                     variant="outline"
-                    className="border-white/30 text-white hover:bg-white/10 font-bold text-xs rounded-xl h-9 px-3 cursor-pointer flex items-center gap-1.5"
+                    className="border-white/30 text-white hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs rounded-xl h-9 px-3 cursor-pointer flex items-center gap-1.5"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Request NOC</span>
+                    <span>{hasDocTypeRequested("NOC") ? "NOC Requested" : "Request NOC"}</span>
                   </Button>
                   <div className="px-3 py-1.5 rounded-xl bg-white/10 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -654,50 +589,54 @@ export default function StudentDocumentsPage() {
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("OFFER_LETTER")}
                     onClick={() => {
                       setRequestDocType("OFFER_LETTER");
                       setShowRequestDialog(true);
                     }}
-                    className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold text-xs rounded-xl h-9 px-4 shadow-md shadow-red-500/20 transition-transform hover:scale-[1.02] cursor-pointer flex items-center gap-1.5"
+                    className="bg-[#E52329] hover:bg-[#C41C22] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl h-9 px-4 shadow-md shadow-red-500/20 transition-transform hover:scale-[1.02] cursor-pointer flex items-center gap-1.5"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Request Offer Letter</span>
+                    <span>{hasDocTypeRequested("OFFER_LETTER") ? "Offer Requested" : "Request Offer Letter"}</span>
                   </Button>
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("COMPLETION_CERTIFICATE")}
                     onClick={() => {
                       setRequestDocType("COMPLETION_CERTIFICATE");
                       setShowRequestDialog(true);
                     }}
                     variant="outline"
-                    className="border-amber-400/40 text-amber-300 hover:bg-amber-400/10 font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
+                    className="border-amber-400/40 text-amber-300 hover:bg-amber-400/10 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
                   >
                     <Award className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Request Certificate</span>
+                    <span>{hasDocTypeRequested("COMPLETION_CERTIFICATE") ? "Certificate Requested" : "Request Certificate"}</span>
                   </Button>
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("NOC")}
                     onClick={() => {
                       setRequestDocType("NOC");
                       setShowRequestDialog(true);
                     }}
                     variant="outline"
-                    className="border-white/30 text-white hover:bg-white/10 font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
+                    className="border-white/30 text-white hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Request NOC</span>
+                    <span>{hasDocTypeRequested("NOC") ? "NOC Requested" : "Request NOC"}</span>
                   </Button>
                   <Button
                     size="sm"
+                    disabled={hasDocTypeRequested("RECOMMENDATION_LETTER")}
                     onClick={() => {
                       setRequestDocType("RECOMMENDATION_LETTER");
                       setShowRequestDialog(true);
                     }}
                     variant="outline"
-                    className="border-white/30 text-white hover:bg-white/10 font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
+                    className="border-white/30 text-white hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs rounded-xl h-9 px-3.5 cursor-pointer flex items-center gap-1.5"
                   >
                     <Award className="w-3.5 h-3.5" />
-                    <span>Request LOR</span>
+                    <span>{hasDocTypeRequested("RECOMMENDATION_LETTER") ? "LOR Requested" : "Request LOR"}</span>
                   </Button>
                 </div>
               )}
@@ -721,24 +660,43 @@ export default function StudentDocumentsPage() {
               </div>
             )}
             {filteredDocs.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-dashed border-slate-200/90 p-12 text-center shadow-2xs space-y-4 my-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center mx-auto shadow-2xs">
-                  <Award className="w-7 h-7" />
+              <div className="bg-white rounded-3xl border border-dashed border-slate-200/90 p-10 text-center shadow-2xs space-y-4 my-4">
+                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto shadow-2xs">
+                  <Lock className="w-7 h-7" />
                 </div>
-                <div className="space-y-1">
-                  <h3 className="text-base font-bold text-slate-900">No documents issued yet</h3>
+                <div className="space-y-1.5">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold uppercase">
+                    <Lock className="w-3 h-3" /> Offer Letter &amp; Credentials Locked
+                  </span>
+                  <h3 className="text-base font-bold text-slate-900">No unlocked documents yet</h3>
                   <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
-                    Your official offer letters, internship certificates, and verified skill transcripts will appear here once approved by Akash Technolabs administration.
+                    Your official Offer Letter remains locked and non-downloadable until you submit your one-time request above and Akash Technolabs Admin verifies and approves it.
                   </p>
                 </div>
-                <Link href="/student/activities" className="inline-block pt-1">
-                  <Button className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white font-bold text-xs rounded-xl px-5 py-2.5 shadow-xs cursor-pointer">
-                    View Academic Activities
-                  </Button>
-                </Link>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {!hasDocTypeRequested("OFFER_LETTER") && (
+                    <Button
+                      onClick={() => {
+                        setRequestDocType("OFFER_LETTER");
+                        setShowRequestDialog(true);
+                      }}
+                      className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold text-xs rounded-xl px-5 py-2.5 shadow-xs cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 mr-1.5" />
+                      Request Offer Letter (1-Time)
+                    </Button>
+                  )}
+                  <Link href="/student/activities">
+                    <Button variant="outline" className="font-bold text-xs rounded-xl px-5 py-2.5 cursor-pointer">
+                      View Academic Activities
+                    </Button>
+                  </Link>
+                </div>
               </div>
             ) : (
-              filteredDocs.map((doc) => (
+              filteredDocs.map((doc) => {
+                const isDocLocked = doc.status === "PENDING_APPROVAL" || (doc as any).approval_status === "PENDING";
+                return (
                 <Card
                 key={doc.id}
                 className="border-slate-200/90 shadow-xs p-4 flex items-center justify-between bg-white hover:border-blue-200 transition-all rounded-2xl"
@@ -746,14 +704,18 @@ export default function StudentDocumentsPage() {
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      doc.document_type === "PERFORMANCE_TRANSCRIPT"
+                      isDocLocked
+                        ? "bg-amber-50 text-amber-600 border border-amber-200"
+                        : doc.document_type === "PERFORMANCE_TRANSCRIPT"
                         ? "bg-indigo-50 text-indigo-600 border border-indigo-200"
                         : doc.document_type === "COMPLETION_CERTIFICATE"
                         ? "bg-amber-50 text-amber-600 border border-amber-200"
                         : "bg-blue-50 text-blue-600 border border-blue-200"
                     }`}
                   >
-                    {doc.document_type === "PERFORMANCE_TRANSCRIPT" ? (
+                    {isDocLocked ? (
+                      <Lock className="w-5 h-5" />
+                    ) : doc.document_type === "PERFORMANCE_TRANSCRIPT" ? (
                       <GraduationCap className="w-5 h-5" />
                     ) : doc.document_type === "COMPLETION_CERTIFICATE" ? (
                       <Award className="w-5 h-5" />
@@ -763,25 +725,29 @@ export default function StudentDocumentsPage() {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">{doc.title}</h4>
-                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">{doc.document_number}</p>
+                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      {isDocLocked ? "ID LOCKED UNTIL ADMIN APPROVAL" : doc.document_number}
+                    </p>
                     <div className="flex items-center gap-2 mt-1">
-                      {doc.status === "PENDING_APPROVAL" ? (
+                      {isDocLocked ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                          <Clock className="w-3 h-3 text-amber-600" /> Awaiting HR Release Approval
+                          <Clock className="w-3 h-3 text-amber-600" /> Awaiting Admin Approval
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80">
                           <CheckCircle2 className="w-3 h-3" /> Approved &amp; Issued
                         </span>
                       )}
-                      <span className="text-[10px] text-slate-400">Issued {doc.issued_date}</span>
+                      {!isDocLocked && (
+                        <span className="text-[10px] text-slate-400">Issued {doc.issued_date}</span>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {doc.status === "PENDING_APPROVAL" ? (
-                    <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs">
+                  {isDocLocked ? (
+                    <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs select-none">
                       <Lock className="w-3.5 h-3.5 text-amber-600" />
                       Locked
                     </span>
@@ -819,7 +785,9 @@ export default function StudentDocumentsPage() {
                   )}
                 </div>
               </Card>
-            )))}
+                );
+              })
+            )}
           </div>
 
           {/* Right Column: Certificate Preview Card */}
@@ -1271,22 +1239,29 @@ export default function StudentDocumentsPage() {
                     { id: "NOC", label: "College NOC" },
                     { id: "RECOMMENDATION_LETTER", label: "Recommendation" },
                     { id: "JOINING_LETTER", label: "Joining Letter" },
-                  ].map((dt) => (
-                    <button
-                      key={dt.id}
-                      type="button"
-                      onClick={() => setRequestDocType(dt.id as any)}
-                      className={`py-2 px-1 text-xs font-bold rounded-xl border transition-all cursor-pointer text-center ${
-                        requestDocType === dt.id
-                          ? dt.id === "COMPLETION_CERTIFICATE"
-                            ? "bg-amber-600 text-white border-amber-700 shadow-xs"
-                            : "bg-[#E52329] text-white border-red-600 shadow-xs"
-                          : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100"
-                      }`}
-                    >
-                      {dt.label}
-                    </button>
-                  ))}
+                  ].map((dt) => {
+                    const alreadyRequested = hasDocTypeRequested(dt.id);
+                    return (
+                      <button
+                        key={dt.id}
+                        type="button"
+                        disabled={alreadyRequested}
+                        onClick={() => setRequestDocType(dt.id as any)}
+                        className={`py-2 px-1 text-xs font-bold rounded-xl border transition-all text-center ${
+                          alreadyRequested
+                            ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through"
+                            : requestDocType === dt.id
+                            ? dt.id === "COMPLETION_CERTIFICATE"
+                              ? "bg-amber-600 text-white border-amber-700 shadow-xs cursor-pointer"
+                              : "bg-[#E52329] text-white border-red-600 shadow-xs cursor-pointer"
+                            : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100 cursor-pointer"
+                        }`}
+                        title={alreadyRequested ? "Already requested (1-time policy)" : undefined}
+                      >
+                        {dt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

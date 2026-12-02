@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { safeParseSession } from "@/lib/auth/session-token";
-import { documentStore } from "@/lib/documents/document-store";
+import {
+  documentStore,
+  redactUnapprovedDocumentForStudent,
+  syncDocumentsWithSupabase,
+} from "@/lib/documents/document-store";
 
 export async function GET(req: NextRequest) {
   try {
@@ -25,7 +29,8 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const docs = documentStore.getForStudent(email, name);
+    await syncDocumentsWithSupabase();
+    const docs = documentStore.getForStudent(email, name).map(redactUnapprovedDocumentForStudent);
 
     return NextResponse.json({ documents: docs });
   } catch (err: unknown) {

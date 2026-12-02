@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { credentialsStore } from "../auth/credentials-store";
 import { isUserAdmin } from "../auth/admin-whitelist";
+import { createAdminClient } from "../supabase/admin";
 
 export interface StudentLiveAttendance {
   studentId: string;
@@ -155,6 +156,21 @@ export const DEFAULT_STUDENT_PROFILES: Record<
   },
 };
 
+/**
+ * Maps alternative/alias login emails → canonical student email used in DEFAULT_STUDENT_PROFILES.
+ * When a student logs in with an alias email and posts clock-in, we store it under the canonical email.
+ */
+export const EMAIL_ALIAS_MAP: Record<string, string> = {
+  "fenil.patel@akashtechnolabs.com": "huntarmy001@gmail.com",
+  "accdummyakshat002@gmail.com": "huntking002@gmail.com",
+};
+
+/**
+ * Emails to exclude from the live attendance student list entirely.
+ * These are test/legacy accounts — their data is merged into the canonical email via EMAIL_ALIAS_MAP.
+ */
+const EXCLUDED_LIVE_EMAILS = new Set(Object.keys(EMAIL_ALIAS_MAP));
+
 function loadLiveRecords(): Record<string, Partial<StudentLiveAttendance>> {
   ensureDirectoryExists();
   if (!fs.existsSync(LIVE_ATTENDANCE_FILE)) {
@@ -200,6 +216,7 @@ export class LiveAttendanceStore {
       const email = a.email.toLowerCase().trim();
       if (isUserAdmin(email) || a.role !== "STUDENT") return false;
       if (email.includes("priya") || a.name.toLowerCase().includes("priya")) return false;
+      if (EXCLUDED_LIVE_EMAILS.has(email)) return false;
       return true;
     });
 
@@ -244,6 +261,7 @@ export class LiveAttendanceStore {
 
     // 2. Ensure all 7 known students are included even if local accounts cache lags
     Object.entries(DEFAULT_STUDENT_PROFILES).forEach(([email, prof]) => {
+      if (EXCLUDED_LIVE_EMAILS.has(email)) return; // skip alias/excluded emails
       if (!studentMap.has(email)) {
         const rec = records[email] || {};
         studentMap.set(email, {
@@ -274,7 +292,9 @@ export class LiveAttendanceStore {
     updates: Partial<StudentLiveAttendance>
   ): StudentLiveAttendance {
     const records = loadLiveRecords();
-    const cleanEmail = email.toLowerCase().trim();
+    // Resolve alias emails to canonical email (e.g. fenil.patel@akashtechnolabs.com → huntarmy001@gmail.com)
+    const rawEmail = email.toLowerCase().trim();
+    const cleanEmail = EMAIL_ALIAS_MAP[rawEmail] || rawEmail;
 
     const existing = records[cleanEmail] || {};
     const nowTimeStr = new Date().toLocaleTimeString("en-US", {
@@ -313,6 +333,9 @@ export class LiveAttendanceStore {
     records[cleanEmail] = updated;
     saveLiveRecords(records);
 
+    // Async non-blocking sync to Supabase (for serverless/Vercel cross-instance sharing)
+    this.syncToSupabase(cleanEmail, updated).catch(() => {});
+
     const all = this.getAll();
     const found = all.find((s) => s.studentEmail.toLowerCase().trim() === cleanEmail);
     if (found) return found;
@@ -344,7 +367,92 @@ export class LiveAttendanceStore {
     }
     return false;
   }
+
+  /**
+   * Syncs live attendance status to Supabase audit_logs for cross-instance persistence
+   * in serverless/Vercel environments where /tmp is NOT shared across Lambda instances.
+   */
+  private async syncToSupabase(email: string, data: Partial<StudentLiveAttendance>): Promise<void> {
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+      if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return;
+
+      const supabase = createAdminClient();
+      await supabase.from("audit_logs").insert({
+        actor_role: "STUDENT",
+        action: "LIVE_ATTENDANCE_STATUS",
+        entity_type: "LIVE_ATTENDANCE",
+        entity_id: email,
+        new_status: (data.status as string) || "NOT_CHECKED_IN",
+        metadata: {
+          email,
+          status: data.status || "NOT_CHECKED_IN",
+          clockInTime: data.clockInTime ?? null,
+          clockOutTime: data.clockOutTime ?? null,
+          currentBreak: data.currentBreak ?? null,
+          breakDurationMinutes: data.breakDurationMinutes ?? 0,
+          workedMinutes: data.workedMinutes ?? 0,
+          location: data.location || null,
+          currentTask: data.currentTask || null,
+          shiftHours: data.shiftHours || null,
+          workDate: data.workDate || new Date().toISOString().split("T")[0],
+          lastHeartbeat: data.lastHeartbeat || new Date().toISOString(),
+        },
+      });
+    } catch {
+      // Non-blocking: Supabase sync failure should not break local flow
+    }
+  }
 }
 
 export const liveAttendanceStore = new LiveAttendanceStore();
+
+/**
+ * Async: Reads latest LIVE_ATTENDANCE_STATUS per email from Supabase audit_logs for today.
+ * Used to override file-based data so admin dashboard and attendance pages reflect live
+ * clock-in state even across different serverless Lambda instances on Vercel.
+ */
+export async function loadSupabaseLiveAttendanceOverrides(): Promise<Record<string, Partial<StudentLiveAttendance>>> {
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return {};
+
+    const supabase = createAdminClient();
+    const today = new Date().toISOString().split("T")[0];
+
+    const { data, error } = await supabase
+      .from("audit_logs")
+      .select("entity_id, new_status, metadata, created_at")
+      .eq("action", "LIVE_ATTENDANCE_STATUS")
+      .eq("entity_type", "LIVE_ATTENDANCE")
+      .gte("created_at", `${today}T00:00:00.000Z`)
+      .order("created_at", { ascending: false });
+
+    if (error || !data || data.length === 0) return {};
+
+    // Build map: email → latest record (data is DESC by created_at so first match per email = latest)
+    const map: Record<string, Partial<StudentLiveAttendance>> = {};
+    for (const row of data) {
+      const email = (row.entity_id || "").toLowerCase().trim();
+      if (!email || map[email]) continue; // skip: already have the latest entry for this email
+      const meta = (row.metadata || {}) as Record<string, unknown>;
+      map[email] = {
+        status: ((row.new_status || meta.status || "NOT_CHECKED_IN") as StudentLiveAttendance["status"]),
+        clockInTime: (meta.clockInTime as string | null) ?? null,
+        clockOutTime: (meta.clockOutTime as string | null) ?? null,
+        currentBreak: (meta.currentBreak as string | null) ?? null,
+        breakDurationMinutes: (meta.breakDurationMinutes as number) || 0,
+        workedMinutes: (meta.workedMinutes as number) || 0,
+        location: (meta.location as string | undefined) || undefined,
+        currentTask: (meta.currentTask as string | undefined) || undefined,
+        shiftHours: (meta.shiftHours as string | undefined) || undefined,
+        workDate: (meta.workDate as string | undefined) || today,
+        lastHeartbeat: (meta.lastHeartbeat as string) || (row.created_at as string) || new Date().toISOString(),
+      };
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
 
