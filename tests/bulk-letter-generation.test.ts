@@ -9,6 +9,12 @@ import {
   CandidateLetterRow,
   BulkGenerationOptions,
 } from "../src/lib/documents/bulk-letter-engine";
+import {
+  toggleInlineWrap,
+  toggleBulletLines,
+  normalizeBodyFormatting,
+} from "../src/lib/documents/editor-toolbar-helpers";
+import { tokenizeMarkdown } from "../src/lib/documents/letter-templates";
 import JSZip from "jszip";
 import { documentStore } from "../src/lib/documents/document-store";
 
@@ -406,11 +412,12 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
     expect(zipRes.results[0].filename).toContain("ID-AKT-BULK-901_Raj_Sharma");
     expect(zipRes.results[1].filename).toContain("ID-AKT-BULK-902_Nupur_Verma");
 
+    const uniqueDocNum = `ID-AKT-CUSTOM-${Date.now()}`;
     const stored = documentStore.createOfferLetter("admin@akashtechnolabs.com", {
       templateType: "INTERNSHIP_OFFER",
       documentType: "OFFER_LETTER",
       letterDate: "10-12-2026",
-      documentNumber: "ID-AKT-CUSTOM-777",
+      documentNumber: uniqueDocNum,
       salutation: "Mr.",
       studentName: "Raj Sharma",
       internshipPosition: "Full Stack Intern",
@@ -418,6 +425,30 @@ describe("Bulk Letter Generation & ZIP Packaging Suite", () => {
       continueUntilDate: "30-11-2026",
       technology: "Next.js",
     });
-    expect(stored.document_number).toBe("ID-AKT-CUSTOM-777");
+    expect(stored.document_number).toBe(uniqueDocNum);
+  });
+
+  it("should toggle Bold/Italic/Highlight cleanly without stacking asterisks and tokenize highlights", () => {
+    const sample = "To,\nMr. Akshat\n\nSubject: Offer of Internship";
+    // Clicking Bold on word "Akshat" (indices 8..14)
+    const bolded = toggleInlineWrap(sample, 8, 14, "**", "bold text");
+    expect(bolded.nextText).toContain("Mr. **Akshat**");
+    expect(bolded.nextText).not.toContain("****");
+
+    // Clicking Bold again on selected **Akshat** unwraps cleanly
+    const unbolded = toggleInlineWrap(bolded.nextText, bolded.selectionStart, bolded.selectionEnd, "**", "bold text");
+    expect(unbolded.nextText).toBe(sample);
+
+    // Highlight toggle + tokenizeMarkdown support
+    const hl = toggleInlineWrap(sample, 8, 14, "==", "highlighted");
+    expect(hl.nextText).toContain("Mr. ==Akshat==");
+    const tokens = tokenizeMarkdown(hl.nextText);
+    expect(tokens.some((t) => t.highlight && t.text === "Akshat")).toBe(true);
+
+    // Bullet toggle + spacing normalization
+    const bullets = toggleBulletLines("Point one\nPoint two", 0, 19);
+    expect(bullets.nextText).toBe("• Point one\n• Point two");
+    const norm = normalizeBodyFormatting("  Hello   World  \n\n\n\nNext line  ");
+    expect(norm.nextText).toBe("Hello World\n\nNext line");
   });
 });

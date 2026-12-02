@@ -52,6 +52,13 @@ import {
   MarkdownToken,
 } from "@/lib/documents/letter-templates";
 import {
+  toggleInlineWrap,
+  toggleBulletLines,
+  normalizeBodyFormatting,
+  insertSnippetAtCursor,
+  TextEditResult,
+} from "@/lib/documents/editor-toolbar-helpers";
+import {
   AKASH_HEADER_BASE64,
   AKASH_FOOTER_BASE64,
   AKASH_WATERMARK_BASE64,
@@ -301,6 +308,24 @@ export function LetterGenerateModal({
   // Description / Body text
   const [description, setDescription] = useState("");
   const [isCustomEdited, setIsCustomEdited] = useState(false);
+  const [isBodyExpanded, setIsBodyExpanded] = useState(false);
+  const [showFormatHelp, setShowFormatHelp] = useState(false);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const runEditorAction = (actionFn: (val: string, start: number, end: number) => TextEditResult) => {
+    const el = bodyTextareaRef.current;
+    const start = el?.selectionStart ?? description.length;
+    const end = el?.selectionEnd ?? description.length;
+    const res = actionFn(description, start, end);
+    setDescription(res.nextText);
+    setIsCustomEdited(true);
+    setTimeout(() => {
+      if (bodyTextareaRef.current) {
+        bodyTextareaRef.current.focus();
+        bodyTextareaRef.current.setSelectionRange(res.selectionStart, res.selectionEnd);
+      }
+    }, 0);
+  };
 
   // Quick Paste & Interpolation Assistant State
   const [showPasteHelper, setShowPasteHelper] = useState(false);
@@ -946,7 +971,13 @@ export function LetterGenerateModal({
                           {tokens.map((tok, tIdx) => (
                             <span
                               key={tIdx}
-                              className={tok.bold || isSubj || isTo ? "font-bold text-slate-900" : ""}
+                              className={
+                                tok.highlight
+                                  ? "bg-amber-100 text-slate-900 font-bold px-0.5 rounded-xs"
+                                  : tok.bold || isSubj || isTo
+                                  ? "font-bold text-slate-900"
+                                  : ""
+                              }
                             >
                               {tok.text}
                             </span>
@@ -972,7 +1003,11 @@ export function LetterGenerateModal({
                             <span className="font-bold text-slate-900">•</span>
                             <span>
                               {bTokens.map((tok, tIdx) =>
-                                tok.bold ? (
+                                tok.highlight ? (
+                                  <mark key={tIdx} className="bg-amber-100 text-slate-900 font-bold px-0.5 rounded-xs">
+                                    {tok.text}
+                                  </mark>
+                                ) : tok.bold ? (
                                   <strong key={tIdx} className="font-bold text-slate-900">
                                     {tok.text}
                                   </strong>
@@ -992,7 +1027,11 @@ export function LetterGenerateModal({
                       return (
                         <p key={lIdx}>
                           {lTokens.map((tok, tIdx) =>
-                            tok.bold ? (
+                            tok.highlight ? (
+                              <mark key={tIdx} className="bg-amber-100 text-slate-900 font-bold px-0.5 rounded-xs">
+                                {tok.text}
+                              </mark>
+                            ) : tok.bold ? (
                               <strong key={tIdx} className="font-bold text-slate-900">
                                 {tok.text}
                               </strong>
@@ -1017,7 +1056,11 @@ export function LetterGenerateModal({
               return (
                 <p key={pIdx} className={isIntroIndent ? "indent-6" : ""}>
                   {tokens.map((tok, tIdx) =>
-                    tok.bold ? (
+                    tok.highlight ? (
+                      <mark key={tIdx} className="bg-amber-100 text-slate-900 font-bold px-0.5 rounded-xs">
+                        {tok.text}
+                      </mark>
+                    ) : tok.bold ? (
                       <strong key={tIdx} className="font-bold text-slate-900">
                         {tok.text}
                       </strong>
@@ -1607,46 +1650,112 @@ export function LetterGenerateModal({
                   </div>
 
                   <div className="border border-slate-300 rounded-xl overflow-hidden shadow-2xs">
-                    {/* Simulated WYSIWYG Toolbar */}
+                    {/* Functional WYSIWYG Toolbar */}
                     <div className="bg-slate-100/90 px-3 py-1.5 border-b border-slate-200 flex flex-wrap items-center gap-1 text-slate-600">
                       <button
                         type="button"
-                        onClick={() => setDescription((prev) => prev ? `**${prev}**` : "")}
-                        title="Bold text"
-                        className="p-1 hover:bg-slate-200 rounded font-bold text-slate-800 text-xs"
+                        onClick={() => runEditorAction((v, s, e) => toggleInlineWrap(v, s, e, "**", "bold text"))}
+                        title="Bold selected text or word (**text**)"
+                        className="p-1.5 hover:bg-slate-200 rounded font-bold text-slate-800 text-xs cursor-pointer"
                       >
                         <Bold className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDescription((prev) => prev ? `*${prev}*` : "")}
-                        title="Italic text"
-                        className="p-1 hover:bg-slate-200 rounded italic text-slate-800 text-xs"
+                        onClick={() => runEditorAction((v, s, e) => toggleInlineWrap(v, s, e, "*", "italic text"))}
+                        title="Italic selected text or word (*text*)"
+                        className="p-1.5 hover:bg-slate-200 rounded italic text-slate-800 text-xs cursor-pointer"
                       >
                         <Italic className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDescription((prev) => prev + "\n• ")}
-                        title="Add bullet point"
-                        className="p-1 hover:bg-slate-200 rounded"
+                        onClick={() => runEditorAction((v, s, e) => toggleBulletLines(v, s, e))}
+                        title="Toggle bullet points on selected lines"
+                        className="p-1.5 hover:bg-slate-200 rounded cursor-pointer"
                       >
                         <List className="w-3.5 h-3.5" />
                       </button>
                       <span className="w-px h-4 bg-slate-300 mx-1" />
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded text-amber-600"><Highlighter className="w-3.5 h-3.5" /></button>
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><AlignLeft className="w-3.5 h-3.5" /></button>
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><TableIcon className="w-3.5 h-3.5" /></button>
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><LinkIcon className="w-3.5 h-3.5" /></button>
+                      <button
+                        type="button"
+                        onClick={() => runEditorAction((v, s, e) => toggleInlineWrap(v, s, e, "==", "highlighted text"))}
+                        title="Highlight selected text (==text==)"
+                        className="p-1.5 hover:bg-slate-200 rounded text-amber-600 cursor-pointer"
+                      >
+                        <Highlighter className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runEditorAction((v) => normalizeBodyFormatting(v))}
+                        title="Clean & align paragraphs and spacing"
+                        className="p-1.5 hover:bg-slate-200 rounded cursor-pointer"
+                      >
+                        <AlignLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runEditorAction((v, s, e) =>
+                            insertSnippetAtCursor(
+                              v,
+                              s,
+                              e,
+                              `\n• Role: ${internshipPosition || "Intern"} | Track: ${technology || "Technology"}\n• Duration: ${commencementDate || "[Start Date]"} to ${continueUntilDate || "[End Date]"}\n`
+                            )
+                          )
+                        }
+                        title="Insert structured internship details summary"
+                        className="p-1.5 hover:bg-slate-200 rounded cursor-pointer"
+                      >
+                        <TableIcon className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runEditorAction((v, s, e) => insertSnippetAtCursor(v, s, e, "www.akashtechnolabs.com"))}
+                        title="Insert official portal/company link"
+                        className="p-1.5 hover:bg-slate-200 rounded cursor-pointer"
+                      >
+                        <LinkIcon className="w-3.5 h-3.5" />
+                      </button>
                       <span className="w-px h-4 bg-slate-300 mx-1" />
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><Maximize2 className="w-3.5 h-3.5" /></button>
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><Code2 className="w-3.5 h-3.5" /></button>
-                      <button type="button" className="p-1 hover:bg-slate-200 rounded"><HelpCircle className="w-3.5 h-3.5" /></button>
+                      <button
+                        type="button"
+                        onClick={() => setIsBodyExpanded((prev) => !prev)}
+                        title={isBodyExpanded ? "Collapse editor height" : "Expand editor height"}
+                        className={`p-1.5 rounded cursor-pointer ${isBodyExpanded ? "bg-blue-100 text-blue-700" : "hover:bg-slate-200"}`}
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowFormatHelp((prev) => !prev)}
+                        title="Markdown formatting quick reference"
+                        className={`p-1.5 rounded cursor-pointer ${showFormatHelp ? "bg-blue-100 text-blue-700" : "hover:bg-slate-200"}`}
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                      </button>
                     </div>
+
+                    {showFormatHelp && (
+                      <div className="bg-blue-50/80 px-3 py-2 border-b border-blue-200 text-[11px] text-blue-950 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Select text &amp; click <strong>B</strong> (<code>**bold**</code>), <em>I</em> (<code>*italic*</code>), or highlight (<code>==text==</code>). Click again to remove formatting.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowFormatHelp(false)}
+                          className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
 
                     {/* Textarea for Description */}
                     <textarea
-                      rows={11}
+                      ref={bodyTextareaRef}
+                      rows={isBodyExpanded ? 20 : 11}
                       value={description}
                       onChange={(e) => {
                         setDescription(e.target.value);

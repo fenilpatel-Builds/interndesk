@@ -423,12 +423,14 @@ export interface MarkdownToken {
   text: string;
   bold: boolean;
   italic?: boolean;
+  highlight?: boolean;
 }
 
 /**
- * Parses markdown bold (**text** or <b>text</b> or <strong>text</strong>) and italic (*text*)
+ * Parses markdown bold (**text** or <b>text</b> or <strong>text</strong>),
+ * highlight (==text==), and italic (*text* or <i>text</i> or <em>text</em>),
  * and optionally matches specific bold keywords (like student name, company name).
- * Strips all raw markdown symbols (**, *, <b>, etc.) and returns structured tokens.
+ * Strips all raw markdown symbols (**, *, ==, <b>, etc.) and returns structured tokens.
  */
 export function tokenizeMarkdown(
   text: string,
@@ -459,12 +461,39 @@ export function tokenizeMarkdown(
     rawTokens.push({ text: text.substring(lastIndex), bold: false });
   }
 
-  // Second pass: handle italic (*...* or <i>...</i> or <em>...</em>) on tokens
-  const italicProcessed: MarkdownToken[] = [];
-  const italicRegex = /(\*[\s\S]*?\*|<i>[\s\S]*?<\/i>|<em>[\s\S]*?<\/em>)/g;
+  // Second pass: handle highlight (==...==) on non-bold tokens
+  const highlightProcessed: MarkdownToken[] = [];
+  const highlightRegex = /(==[\s\S]*?==)/g;
 
   for (const tok of rawTokens) {
     if (tok.bold) {
+      highlightProcessed.push(tok);
+      continue;
+    }
+    let hLast = 0;
+    let hMatch: RegExpExecArray | null;
+    while ((hMatch = highlightRegex.exec(tok.text)) !== null) {
+      if (hMatch.index > hLast) {
+        highlightProcessed.push({ text: tok.text.substring(hLast, hMatch.index), bold: false });
+      }
+      highlightProcessed.push({
+        text: hMatch[1].slice(2, -2),
+        bold: true,
+        highlight: true,
+      });
+      hLast = highlightRegex.lastIndex;
+    }
+    if (hLast < tok.text.length) {
+      highlightProcessed.push({ text: tok.text.substring(hLast), bold: false });
+    }
+  }
+
+  // Third pass: handle italic (*...* or <i>...</i> or <em>...</em>) on tokens
+  const italicProcessed: MarkdownToken[] = [];
+  const italicRegex = /(\*[\s\S]*?\*|<i>[\s\S]*?<\/i>|<em>[\s\S]*?<\/em>)/g;
+
+  for (const tok of highlightProcessed) {
+    if (tok.bold || tok.highlight) {
       italicProcessed.push(tok);
       continue;
     }
@@ -492,7 +521,7 @@ export function tokenizeMarkdown(
     }
   }
 
-  // Third pass: match explicit bold keywords on non-bold tokens
+  // Fourth pass: match explicit bold keywords on non-bold tokens
   const validKeywords = boldKeywords.filter((k) => k && k.trim().length > 1);
   if (validKeywords.length === 0) {
     return italicProcessed.filter((t) => t.text.length > 0);
@@ -500,7 +529,7 @@ export function tokenizeMarkdown(
 
   const finalTokens: MarkdownToken[] = [];
   for (const tok of italicProcessed) {
-    if (tok.bold || tok.italic) {
+    if (tok.bold || tok.italic || tok.highlight) {
       finalTokens.push(tok);
       continue;
     }

@@ -248,11 +248,11 @@ export async function generateAkashOfferLetterPdf(data: OfferLetterData): Promis
   }
 
   function renderTokens(
-    tokens: { text: string; bold: boolean }[],
+    tokens: { text: string; bold: boolean; highlight?: boolean }[],
     indentX: number = leftX
   ) {
-    const lines: { text: string; bold: boolean; font: any; width: number }[][] = [];
-    let curLine: { text: string; bold: boolean; font: any; width: number }[] = [];
+    const lines: { text: string; bold: boolean; highlight?: boolean; font: any; width: number }[][] = [];
+    let curLine: { text: string; bold: boolean; highlight?: boolean; font: any; width: number }[] = [];
     let curWidth = 0;
     const availWidth = 595.28 - indentX - 60.0;
 
@@ -272,11 +272,15 @@ export async function generateAkashOfferLetterPdf(data: OfferLetterData): Promis
           curWidth = 0;
         }
 
-        if (curLine.length > 0 && curLine[curLine.length - 1].bold === tok.bold) {
+        if (
+          curLine.length > 0 &&
+          curLine[curLine.length - 1].bold === tok.bold &&
+          Boolean(curLine[curLine.length - 1].highlight) === Boolean(tok.highlight)
+        ) {
           curLine[curLine.length - 1].text += textWithSpace;
           curLine[curLine.length - 1].width += w;
         } else {
-          curLine.push({ text: textWithSpace, bold: tok.bold, font, width: w });
+          curLine.push({ text: textWithSpace, bold: tok.bold, highlight: tok.highlight, font, width: w });
         }
         curWidth += w;
       }
@@ -286,6 +290,15 @@ export async function generateAkashOfferLetterPdf(data: OfferLetterData): Promis
     for (const l of lines) {
       let x = indentX;
       for (const chk of l) {
+        if (chk.highlight) {
+          page.drawRectangle({
+            x: x - 1,
+            y: currentY - 2,
+            width: chk.width + 2,
+            height: fontSize + 2,
+            color: rgb(1, 0.96, 0.72),
+          });
+        }
         page.drawText(chk.text, {
           x,
           y: currentY,
