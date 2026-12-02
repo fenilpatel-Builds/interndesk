@@ -1980,6 +1980,7 @@ export function LetterGenerateModal({
                     providerStatus={emailProviderStatus}
                     smtpOverride={smtpOverride}
                     onSmtpOverrideChange={setSmtpOverride}
+                    onProviderStatusChange={setEmailProviderStatus}
                     placeholderCount={isPlaceholderEmailDomain(recipientEmail) ? 1 : 0}
                     compact
                   />

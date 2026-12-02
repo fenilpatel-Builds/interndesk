@@ -8,6 +8,10 @@ import {
   SmtpSenderOverride,
   isPlaceholderEmailDomain,
 } from "../documents/attachment-helpers";
+import {
+  getCachedStoredSmtpConfigSync,
+  getStoredSmtpConfig,
+} from "./smtp-settings-store";
 
 function maskEmailAddress(email: string): string {
   const clean = email.trim();
@@ -17,28 +21,58 @@ function maskEmailAddress(email: string): string {
   return `${prefix}***@${domain}`;
 }
 
-function resolveSmtpConfig(smtpOverride?: SmtpSenderOverride) {
-  const overrideUser = smtpOverride?.user?.trim() || "";
-  const overridePass = smtpOverride?.pass?.trim() || "";
-  const useOverride = Boolean(overrideUser && overridePass);
-
-  const host =
-    (useOverride ? smtpOverride?.host?.trim() : process.env.SMTP_HOST?.trim()) ||
-    "smtp.gmail.com";
-  const port =
-    (useOverride && smtpOverride?.port
-      ? Number(smtpOverride.port)
-      : Number(process.env.SMTP_PORT)) || 465;
-  const user = useOverride ? overrideUser : process.env.SMTP_USER?.trim() || "";
-  const rawPass = useOverride ? overridePass : process.env.SMTP_PASS?.trim() || "";
+function formatSmtpEntry(
+  input: SmtpSenderOverride,
+  fallbackHost: string = "smtp.gmail.com",
+  fallbackPort: number = 465
+) {
+  const host = (input.host || fallbackHost).trim();
+  const port = Number(input.port) || fallbackPort;
+  const user = (input.user || "").trim();
+  const rawPass = (input.pass || "").trim();
   const pass = host.toLowerCase().includes("gmail")
     ? rawPass.replace(/\s+/g, "")
     : rawPass;
-  const from = useOverride
-    ? `"${smtpOverride?.fromName?.trim() || "Akash Technolabs"}" <${user}>`
-    : process.env.SMTP_FROM?.trim() || `"Akash Technolabs" <${user}>`;
-
+  const from = `"${(input.fromName || "Akash Technolabs").trim()}" <${user}>`;
   return user && pass ? { host, port, user, pass, from } : null;
+}
+
+function resolveEnvSmtpConfig() {
+  const user = process.env.SMTP_USER?.trim() || "";
+  const rawPass = process.env.SMTP_PASS?.trim() || "";
+  if (!user || !rawPass) return null;
+
+  const host = process.env.SMTP_HOST?.trim() || "smtp.gmail.com";
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const pass = host.toLowerCase().includes("gmail")
+    ? rawPass.replace(/\s+/g, "")
+    : rawPass;
+  const from = process.env.SMTP_FROM?.trim() || `"Akash Technolabs" <${user}>`;
+  return { host, port, user, pass, from };
+}
+
+function resolveSmtpConfig(smtpOverride?: SmtpSenderOverride) {
+  if (smtpOverride?.user?.trim() && smtpOverride?.pass?.trim()) {
+    return formatSmtpEntry(smtpOverride);
+  }
+  const envCfg = resolveEnvSmtpConfig();
+  if (envCfg) return envCfg;
+
+  const stored = getCachedStoredSmtpConfigSync();
+  if (stored) return formatSmtpEntry(stored);
+  return null;
+}
+
+async function resolveSmtpConfigAsync(smtpOverride?: SmtpSenderOverride) {
+  if (smtpOverride?.user?.trim() && smtpOverride?.pass?.trim()) {
+    return formatSmtpEntry(smtpOverride);
+  }
+  const envCfg = resolveEnvSmtpConfig();
+  if (envCfg) return envCfg;
+
+  const stored = await getStoredSmtpConfig();
+  if (stored) return formatSmtpEntry(stored);
+  return null;
 }
 
 async function createSmtpTransporter(cfg: NonNullable<ReturnType<typeof resolveSmtpConfig>>) {
@@ -51,17 +85,56 @@ async function createSmtpTransporter(cfg: NonNullable<ReturnType<typeof resolveS
   });
 }
 
+export async function verifySmtpConnection(
+  input: SmtpSenderOverride
+): Promise<{ ok: boolean; error?: string }> {
+  const cfg = formatSmtpEntry(input);
+  if (!cfg) {
+    return { ok: false, error: "Sender email address and App Password are required." };
+  }
+  try {
+    const transporter = await createSmtpTransporter(cfg);
+    await transporter.verify();
+    return { ok: true };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "SMTP authentication failed.";
+    return { ok: false, error: msg };
+  }
+}
+
 export function getEmailProviderStatus(): EmailProviderStatus {
-  const smtpCfg = resolveSmtpConfig();
+  const envCfg = resolveEnvSmtpConfig();
+  const cachedStored = envCfg ? null : getCachedStoredSmtpConfigSync();
+  const activeCfg = envCfg || (cachedStored ? formatSmtpEntry(cachedStored) : null);
+
   const emailjsConfigured = Boolean(
     process.env.EMAILJS_SERVICE_ID?.trim() && process.env.EMAILJS_PUBLIC_KEY?.trim()
   );
 
   return {
-    smtpConfigured: Boolean(smtpCfg),
-    smtpUserMasked: smtpCfg ? maskEmailAddress(smtpCfg.user) : null,
+    smtpConfigured: Boolean(activeCfg),
+    smtpUserMasked: activeCfg ? maskEmailAddress(activeCfg.user) : null,
     emailjsConfigured,
-    canSendToExternalRecipients: Boolean(smtpCfg),
+    canSendToExternalRecipients: Boolean(activeCfg),
+    source: envCfg ? "ENV" : activeCfg ? "SAVED" : "NONE",
+  };
+}
+
+export async function getEmailProviderStatusAsync(): Promise<EmailProviderStatus> {
+  const envCfg = resolveEnvSmtpConfig();
+  const stored = envCfg ? null : await getStoredSmtpConfig();
+  const activeCfg = envCfg || (stored ? formatSmtpEntry(stored) : null);
+
+  const emailjsConfigured = Boolean(
+    process.env.EMAILJS_SERVICE_ID?.trim() && process.env.EMAILJS_PUBLIC_KEY?.trim()
+  );
+
+  return {
+    smtpConfigured: Boolean(activeCfg),
+    smtpUserMasked: activeCfg ? maskEmailAddress(activeCfg.user) : null,
+    emailjsConfigured,
+    canSendToExternalRecipients: Boolean(activeCfg),
+    source: envCfg ? "ENV" : activeCfg ? "SAVED" : "NONE",
   };
 }
 
@@ -137,7 +210,7 @@ export async function sendOtpEmail(email: string, otpCode: string): Promise<Send
   // =========================================================================
   // 1. SMTP / Nodemailer (Free Gmail / Custom SMTP — delivers worldwide)
   // =========================================================================
-  const smtpCfg = resolveSmtpConfig();
+  const smtpCfg = await resolveSmtpConfigAsync();
   if (smtpCfg) {
     try {
       const transporter = await createSmtpTransporter(smtpCfg);
@@ -279,7 +352,7 @@ export async function sendTransactionalEmail(options: {
   `;
 
   try {
-    const smtpCfg = resolveSmtpConfig();
+    const smtpCfg = await resolveSmtpConfigAsync();
     if (smtpCfg) {
       try {
         const transporter = await createSmtpTransporter(smtpCfg);
@@ -611,7 +684,7 @@ export async function sendOfficialLetterEmail(
   }
 
   // Dispatch via Free Gmail / Custom SMTP (Nodemailer) with PDF + uploaded attachments
-  const smtpCfg = resolveSmtpConfig(options.smtpOverride);
+  const smtpCfg = await resolveSmtpConfigAsync(options.smtpOverride);
   if (smtpCfg) {
     try {
       const transporter = await createSmtpTransporter(smtpCfg);

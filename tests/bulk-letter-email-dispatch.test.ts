@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sendOfficialLetterEmail } from "../src/lib/auth/email-service";
+import {
+  clearSmtpStoreForTesting,
+  clearStoredSmtpConfig,
+  decryptSmtpPayload,
+  encryptSmtpPayload,
+  getStoredSmtpConfig,
+  saveStoredSmtpConfig,
+} from "../src/lib/auth/smtp-settings-store";
 import { emailDeliveryStore } from "../src/lib/documents/email-delivery-store";
 import {
   dispatchBulkLetterEmails,
@@ -47,6 +55,7 @@ vi.mock("../src/lib/auth/email-service", async () => {
 describe("Bulk Letter Email Dispatch & Delivery History", () => {
   beforeEach(() => {
     emailDeliveryStore.clearForTesting();
+    clearSmtpStoreForTesting();
     vi.clearAllMocks();
   });
 
@@ -279,5 +288,53 @@ describe("Bulk Letter Email Dispatch & Delivery History", () => {
       pass: "abcd efgh ijkl mnop",
       fromName: "Akash Technolabs",
     });
+  });
+
+  it("encrypts, saves, exposes masked status, and clears persisted SMTP settings", async () => {
+    const { saved } = await saveStoredSmtpConfig(
+      {
+        host: "smtp.gmail.com",
+        port: 465,
+        user: "institute.sender@gmail.com",
+        pass: "aaaa bbbb cccc dddd",
+        fromName: "Akash Technolabs",
+      },
+      "admin@akashtechnolabs.com"
+    );
+
+    expect(saved.pass).toBe("aaaabbbbccccdddd");
+
+    const encrypted = encryptSmtpPayload(saved);
+    expect(encrypted).not.toContain("aaaabbbbccccdddd");
+    const decrypted = decryptSmtpPayload(encrypted);
+    expect(decrypted?.user).toBe("institute.sender@gmail.com");
+    expect(decrypted?.pass).toBe("aaaabbbbccccdddd");
+    expect(decryptSmtpPayload("corrupted:token:value")).toBeNull();
+
+    const loaded = await getStoredSmtpConfig();
+    expect(loaded?.user).toBe("institute.sender@gmail.com");
+
+    const prevEnvUser = process.env.SMTP_USER;
+    const prevEnvPass = process.env.SMTP_PASS;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+    try {
+      const realService = await vi.importActual<typeof import("../src/lib/auth/email-service")>(
+        "../src/lib/auth/email-service"
+      );
+      const statusSaved = await realService.getEmailProviderStatusAsync();
+      expect(statusSaved.smtpConfigured).toBe(true);
+      expect(statusSaved.smtpUserMasked).toBe("in***@gmail.com");
+      expect(statusSaved.canSendToExternalRecipients).toBe(true);
+      expect(statusSaved.source).toBe("SAVED");
+
+      await clearStoredSmtpConfig("admin@akashtechnolabs.com");
+      const statusCleared = await realService.getEmailProviderStatusAsync();
+      expect(statusCleared.smtpConfigured).toBe(false);
+      expect(statusCleared.source).toBe("NONE");
+    } finally {
+      if (prevEnvUser !== undefined) process.env.SMTP_USER = prevEnvUser;
+      if (prevEnvPass !== undefined) process.env.SMTP_PASS = prevEnvPass;
+    }
   });
 });

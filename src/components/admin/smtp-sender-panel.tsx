@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   KeyRound,
+  Loader2,
   MailCheck,
   Server,
 } from "lucide-react";
@@ -20,6 +21,7 @@ export interface SmtpSenderPanelProps {
   providerStatus: EmailProviderStatus | null;
   smtpOverride: SmtpSenderOverride | null;
   onSmtpOverrideChange: (val: SmtpSenderOverride | null) => void;
+  onProviderStatusChange?: (status: EmailProviderStatus) => void;
   placeholderCount?: number;
   compact?: boolean;
 }
@@ -28,6 +30,7 @@ export function SmtpSenderPanel({
   providerStatus,
   smtpOverride,
   onSmtpOverrideChange,
+  onProviderStatusChange,
   placeholderCount = 0,
   compact = false,
 }: SmtpSenderPanelProps) {
@@ -39,33 +42,83 @@ export function SmtpSenderPanel({
   const [fromName, setFromName] = useState(
     smtpOverride?.fromName || "Akash Technolabs"
   );
+  const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
 
   const hasActiveOverride = Boolean(
     smtpOverride?.user?.trim() && smtpOverride?.pass?.trim()
   );
 
-  const handleApplyOverride = () => {
+  const validateInputs = () => {
     setFormError("");
+    setSavedNotice("");
     const cleanUser = user.trim();
     const cleanPass = pass.trim();
     if (!cleanUser || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanUser)) {
       setFormError("Enter a valid sender email address (e.g. yourname@gmail.com).");
-      return;
+      return null;
     }
     if (!cleanPass || cleanPass.replace(/\s+/g, "").length < 6) {
       setFormError("Enter your 16-character Google App Password or SMTP password.");
-      return;
+      return null;
     }
-
-    onSmtpOverrideChange({
+    return {
       host: host.trim() || "smtp.gmail.com",
       port: Number(port) || 465,
       user: cleanUser,
       pass: cleanPass,
       fromName: fromName.trim() || "Akash Technolabs",
-    });
+    };
+  };
+
+  const handleApplyOverride = () => {
+    const validated = validateInputs();
+    if (!validated) return;
+    onSmtpOverrideChange(validated);
     setIsExpanded(false);
+  };
+
+  const handleVerifyAndSavePermanent = async () => {
+    const validated = validateInputs();
+    if (!validated) return;
+
+    setIsSaving(true);
+    try {
+      const res = await fetch("/api/admin/documents/smtp-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(validated),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Failed to save SMTP settings (HTTP ${res.status}).`);
+      }
+      if (data.providerStatus && onProviderStatusChange) {
+        onProviderStatusChange(data.providerStatus);
+      }
+      onSmtpOverrideChange(null);
+      setPass("");
+      setSavedNotice("Verified & saved! All admins can now send emails directly without re-entering credentials.");
+      setIsExpanded(false);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : "Failed to verify SMTP login.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleClearSaved = async () => {
+    try {
+      const res = await fetch("/api/admin/documents/smtp-settings", { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.providerStatus && onProviderStatusChange) {
+        onProviderStatusChange(data.providerStatus);
+      }
+      setSavedNotice("");
+    } catch {
+      // Non-blocking
+    }
   };
 
   return (
@@ -107,13 +160,24 @@ export function SmtpSenderPanel({
               {`Free Gmail / SMTP Active (${providerStatus.smtpUserMasked}) — External student emails ready.`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsExpanded((v) => !v)}
-            className="text-[11px] font-bold text-slate-600 hover:text-[#0F4C81] hover:underline cursor-pointer"
-          >
-            {isExpanded ? "Hide Custom SMTP" : "Use Different Sender"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsExpanded((v) => !v)}
+              className="text-[11px] font-bold text-slate-600 hover:text-[#0F4C81] hover:underline cursor-pointer"
+            >
+              {isExpanded ? "Hide Custom SMTP" : "Use Different Sender"}
+            </button>
+            {providerStatus.source === "SAVED" && (
+              <button
+                type="button"
+                onClick={handleClearSaved}
+                className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div
@@ -246,24 +310,40 @@ export function SmtpSenderPanel({
             </div>
           </div>
 
+          {savedNotice && (
+            <p className="text-[11px] font-semibold text-emerald-700">{savedNotice}</p>
+          )}
+
           {formError && (
             <p className="text-[11px] font-semibold text-red-600">{formError}</p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-[10px] text-slate-500">
-              Spaces in Gmail App Passwords are stripped automatically. Or add{" "}
-              <code className="bg-slate-100 px-1 rounded">SMTP_USER</code> /{" "}
-              <code className="bg-slate-100 px-1 rounded">SMTP_PASS</code> in Vercel Env Vars for all admins.
+              Spaces in Gmail App Passwords are stripped automatically and encrypted at rest on your server.
             </span>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleApplyOverride}
-              className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white font-bold text-xs rounded-lg cursor-pointer px-3 py-1.5"
-            >
-              Apply Sender SMTP
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isSaving}
+                onClick={handleApplyOverride}
+                className="text-xs font-bold rounded-lg cursor-pointer px-2.5 py-1.5"
+              >
+                Session Only
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isSaving}
+                onClick={handleVerifyAndSavePermanent}
+                className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white font-bold text-xs rounded-lg cursor-pointer px-3 py-1.5 flex items-center gap-1.5"
+              >
+                {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isSaving ? "Verifying..." : "Verify & Save Permanently"}</span>
+              </Button>
+            </div>
           </div>
         </div>
       )}

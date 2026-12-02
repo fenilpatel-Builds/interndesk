@@ -2355,6 +2355,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
           providerStatus={emailProviderStatus}
           smtpOverride={smtpOverride}
           onSmtpOverrideChange={setSmtpOverride}
+          onProviderStatusChange={setEmailProviderStatus}
           placeholderCount={placeholderEmailCandidateCount}
         />
 
@@ -3744,6 +3745,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                   providerStatus={emailProviderStatus}
                   smtpOverride={smtpOverride}
                   onSmtpOverrideChange={setSmtpOverride}
+                  onProviderStatusChange={setEmailProviderStatus}
                   placeholderCount={placeholderEmailCandidateCount}
                   compact
                 />
@@ -3893,6 +3895,7 @@ export function BulkLetterModal({ isOpen, onClose, onSuccess }: BulkLetterModalP
                   providerStatus={emailProviderStatus}
                   smtpOverride={smtpOverride}
                   onSmtpOverrideChange={setSmtpOverride}
+                  onProviderStatusChange={setEmailProviderStatus}
                   placeholderCount={placeholderEmailCandidateCount}
                   compact
                 />

@@ -1,5 +1,5 @@
 import {
-  getEmailProviderStatus,
+  getEmailProviderStatusAsync,
   sendOfficialLetterEmail,
 } from "../auth/email-service";
 import { SmtpSenderOverride } from "./attachment-helpers";
@@ -52,7 +52,7 @@ export interface BulkEmailDispatchSummary {
 export async function getBulkEmailDispatchHistory() {
   const history = await syncEmailHistoryWithSupabase();
   const stats = emailDeliveryStore.getStats();
-  const providerStatus = getEmailProviderStatus();
+  const providerStatus = await getEmailProviderStatusAsync();
   return {
     success: true,
     stats,

@@ -49,6 +49,7 @@ export interface EmailProviderStatus {
   smtpUserMasked: string | null;
   emailjsConfigured: boolean;
   canSendToExternalRecipients: boolean;
+  source?: "ENV" | "SAVED" | "NONE";
 }
 
 const PLACEHOLDER_DOMAINS = new Set([
