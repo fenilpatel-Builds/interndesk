@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Loader2,
   FileUp,
+  ArrowLeft,
 } from "lucide-react";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 
@@ -281,6 +282,8 @@ export default function AdminLearningPage() {
       <AdminTopbar title="Subjects & Study Materials" />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-6">
+        {!isUploadModalOpen && !previewMaterial && (
+          <>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -519,19 +522,30 @@ export default function AdminLearningPage() {
             />
           </CardContent>
         </Card>
-      </main>
+          </>
+        )}
 
-      {/* UPLOAD STUDY MATERIAL / NOTES MODAL */}
-      {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8">
-            <div className="flex items-start justify-between">
+      {/* FULL-PAGE UPLOAD STUDY MATERIAL / NOTES VIEW */}
+      {isUploadModalOpen && !previewMaterial && (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(false)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-blue-600" />
+              <span>Back to Subjects &amp; Materials</span>
+            </button>
+          </div>
+          <div className="bg-white rounded-2xl w-full p-6 shadow-xs border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
                   <FileUp className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900">Upload Study Material &amp; Notes</h3>
+                  <h3 className="text-lg font-black text-slate-900">Upload Study Material &amp; Notes</h3>
                   <p className="text-xs text-slate-500">PPT, PPTX, PDF, DOC, DOCX, Markdown Notes &amp; Links</p>
                 </div>
               </div>
@@ -745,11 +759,21 @@ export default function AdminLearningPage() {
         </div>
       )}
 
-      {/* PREVIEW NOTES / MATERIAL MODAL */}
+      {/* FULL-PAGE PREVIEW NOTES / MATERIAL VIEW */}
       {previewMaterial && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setPreviewMaterial(null)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-blue-600" />
+              <span>Back to Subjects &amp; Materials</span>
+            </button>
+          </div>
+          <div className="bg-white rounded-2xl w-full p-6 shadow-xs border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
                   {previewMaterial.format} • {previewMaterial.subjectName}
@@ -785,7 +809,7 @@ export default function AdminLearningPage() {
                 onClick={() => setPreviewMaterial(null)}
                 className="rounded-xl text-xs font-semibold cursor-pointer"
               >
-                Close
+                Back
               </Button>
               <a
                 href={`/api/learning/materials/${encodeURIComponent(previewMaterial.id)}/download`}
@@ -798,6 +822,7 @@ export default function AdminLearningPage() {
           </div>
         </div>
       )}
+      </main>
     </div>
   );
 }

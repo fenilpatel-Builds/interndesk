@@ -6,7 +6,6 @@ import { AdminTopbar } from "@/components/admin/topbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import {
   Plus,
@@ -25,6 +24,7 @@ import {
   Check,
   AlertCircle,
   FolderGit2,
+  ArrowLeft,
 } from "lucide-react";
 import { INSTITUTE_CONFIG } from "@/lib/institute/config";
 import { InstituteActivity, ActivitySubmission, ActivityCategory } from "@/types/activity";
@@ -303,7 +303,320 @@ function AdminActivitiesContent() {
       <AdminTopbar title="Academic Activities &amp; Submissions" />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-6">
-        {/* Header with Title and Actions */}
+        {reviewModalOpen && selectedSub ? (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReviewModalOpen(false)}
+                  className="rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-1.5" />
+                  Back to Submissions
+                </Button>
+                <div>
+                  <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                    Review &amp; Grade Student Deliverable
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Student: {selectedSub.studentName} ({selectedSub.studentEmail})
+                  </p>
+                </div>
+              </div>
+              <StatusBadge status={selectedSub.status} />
+            </div>
+
+            {reviewMessage && (
+              <div
+                className={`p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2 ${
+                  reviewMessage.type === "success"
+                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                    : "bg-red-50 text-red-800 border border-red-200"
+                }`}
+              >
+                {reviewMessage.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                )}
+                <span>{reviewMessage.text}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <Card className="lg:col-span-5 border-slate-200/90 shadow-2xs">
+                <CardHeader className="pb-3 border-b border-slate-100">
+                  <CardTitle className="text-sm font-bold text-slate-900">
+                    Submitted Deliverable Details
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-5 space-y-3 text-xs">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Activity Milestone
+                    </span>
+                    <p className="font-bold text-slate-900 text-sm mt-0.5">
+                      {selectedSub.activityTitle}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Student Report / Implementation Notes
+                    </span>
+                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                      {selectedSub.reportContent || "No report text attached."}
+                    </p>
+                  </div>
+                  {selectedSub.attachmentUrl && (
+                    <div className="pt-1">
+                      <a
+                        href={selectedSub.attachmentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open Submission Repository / Deliverable File</span>
+                      </a>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="lg:col-span-7 border-slate-200/90 shadow-2xs">
+                <CardHeader className="pb-3 border-b border-slate-100">
+                  <CardTitle className="text-sm font-bold text-slate-900">
+                    Evaluation &amp; Grading Rubric
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-5">
+                  <form onSubmit={handleReviewSubmission} className="space-y-4 text-xs">
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">Approval Decision *</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReviewStatus("APPROVED")}
+                          className={`p-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            reviewStatus === "APPROVED"
+                              ? "bg-emerald-50 border-emerald-500 text-emerald-700 shadow-2xs"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          ✓ Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReviewStatus("NEEDS_REVISION")}
+                          className={`p-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            reviewStatus === "NEEDS_REVISION"
+                              ? "bg-amber-50 border-amber-500 text-amber-700 shadow-2xs"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          ↺ Needs Revision
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReviewStatus("REJECTED")}
+                          className={`p-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            reviewStatus === "REJECTED"
+                              ? "bg-red-50 border-red-500 text-red-700 shadow-2xs"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          ✗ Reject
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">Assigned Score (0 - 100)</label>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={reviewScore}
+                        onChange={(e) => setReviewScore(Number(e.target.value))}
+                        className="w-full sm:w-48 text-xs font-mono font-bold"
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">
+                        Evaluation Feedback &amp; Rubric Remarks *
+                      </label>
+                      <textarea
+                        rows={4}
+                        required
+                        value={reviewFeedback}
+                        onChange={(e) => setReviewFeedback(e.target.value)}
+                        placeholder="Detailed remarks on code architecture, test coverage, and documentation..."
+                        className="w-full text-xs rounded-xl border border-slate-300 p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                      <Button
+                        variant="outline"
+                        type="button"
+                        size="sm"
+                        onClick={() => setReviewModalOpen(false)}
+                        className="rounded-xl text-xs cursor-pointer"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={isReviewing}
+                        className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold rounded-xl text-xs px-5 cursor-pointer"
+                      >
+                        {isReviewing ? "Saving..." : "Submit Evaluation & Grade"}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        ) : createModalOpen ? (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-1.5" />
+                  Back to Activities
+                </Button>
+                <div>
+                  <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                    Create New Academic Activity
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Define deliverable scope, submission deadline, rubric score, and target department.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <Card className="border-slate-200/90 shadow-2xs max-w-4xl">
+              <CardContent className="p-6">
+                <form onSubmit={handleCreateActivity} className="space-y-5 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-slate-700">Activity Title *</label>
+                    <Input
+                      placeholder="e.g. Microservices CI/CD Pipeline on AWS"
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-slate-700">Description *</label>
+                    <textarea
+                      rows={3}
+                      placeholder="Provide a concise objective and scope for the student..."
+                      value={newDesc}
+                      onChange={(e) => setNewDesc(e.target.value)}
+                      className="w-full text-xs rounded-xl border border-slate-300 p-3 focus:outline-none focus:border-red-500"
+                      required
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-slate-700">Department *</label>
+                      <select
+                        value={newDeptId}
+                        onChange={(e) => setNewDeptId(e.target.value)}
+                        className="w-full text-xs rounded-xl border border-slate-300 p-2.5 bg-white"
+                      >
+                        {INSTITUTE_CONFIG.departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-slate-700">Category *</label>
+                      <select
+                        value={newCategory}
+                        onChange={(e) => setNewCategory(e.target.value as ActivityCategory)}
+                        className="w-full text-xs rounded-xl border border-slate-300 p-2.5 bg-white"
+                      >
+                        <option value="PROJECT_PRACTICUM">Project Practicum</option>
+                        <option value="RESEARCH_PAPER">Research Paper</option>
+                        <option value="TECHNICAL_ASSESSMENT">Technical Assessment</option>
+                        <option value="LAB_EXERCISE">Lab Exercise</option>
+                        <option value="WORKSHOP_CHALLENGE">Workshop Challenge</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-slate-700">Submission Deadline *</label>
+                      <Input
+                        type="date"
+                        value={newDeadline}
+                        onChange={(e) => setNewDeadline(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-semibold text-slate-700">Max Score Points</label>
+                      <Input
+                        type="number"
+                        value={newMaxScore}
+                        onChange={(e) => setNewMaxScore(Number(e.target.value))}
+                        min={10}
+                        max={500}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-slate-700">Detailed Instructions &amp; Deliverables</label>
+                    <textarea
+                      rows={4}
+                      placeholder="1. Step-by-step deliverable guidelines..."
+                      value={newInstructions}
+                      onChange={(e) => setNewInstructions(e.target.value)}
+                      className="w-full text-xs rounded-xl border border-slate-300 p-3 focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+
+                  <div className="pt-4 flex justify-end gap-2.5 border-t border-slate-100">
+                    <Button variant="outline" type="button" onClick={() => setCreateModalOpen(false)} className="cursor-pointer">
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={isCreating}
+                      className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold rounded-xl cursor-pointer"
+                    >
+                      {isCreating ? "Publishing..." : "Publish Activity"}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          <>
+            {/* Header with Title and Actions */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold uppercase tracking-wider mb-1.5">
@@ -626,251 +939,9 @@ function AdminActivitiesContent() {
             />
           </Card>
         )}
+          </>
+        )}
       </main>
-
-      {/* REVIEW & GRADE SUBMISSION MODAL */}
-      {selectedSub && (
-        <Modal
-          isOpen={reviewModalOpen}
-          onClose={() => setReviewModalOpen(false)}
-          title="Review & Grade Student Deliverable"
-          description={`Student: ${selectedSub.studentName} (${selectedSub.studentEmail})`}
-          maxWidth="md"
-        >
-          <form onSubmit={handleReviewSubmission} className="space-y-4 text-xs">
-            {reviewMessage && (
-              <div
-                className={`p-3 rounded-xl text-xs font-semibold flex items-start gap-2 ${
-                  reviewMessage.type === "success"
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-red-50 text-red-800 border border-red-200"
-                }`}
-              >
-                {reviewMessage.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                )}
-                <span>{reviewMessage.text}</span>
-              </div>
-            )}
-
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-              <span className="font-bold text-slate-900 block text-xs">
-                {selectedSub.activityTitle}
-              </span>
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                {selectedSub.reportContent}
-              </p>
-              {selectedSub.attachmentUrl && (
-                <div className="pt-1">
-                  <a
-                    href={selectedSub.attachmentUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open Submission Repository / Deliverable File</span>
-                  </a>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <label className="block font-bold text-slate-700">Approval Decision *</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReviewStatus("APPROVED")}
-                  className={`p-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    reviewStatus === "APPROVED"
-                      ? "bg-emerald-50 border-emerald-500 text-emerald-700 shadow-2xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  ✓ Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReviewStatus("NEEDS_REVISION")}
-                  className={`p-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    reviewStatus === "NEEDS_REVISION"
-                      ? "bg-amber-50 border-amber-500 text-amber-700 shadow-2xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  ↺ Needs Revision
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReviewStatus("REJECTED")}
-                  className={`p-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    reviewStatus === "REJECTED"
-                      ? "bg-red-50 border-red-500 text-red-700 shadow-2xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  ✗ Reject
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block font-bold text-slate-700">Assigned Score (0 - 100)</label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                value={reviewScore}
-                onChange={(e) => setReviewScore(Number(e.target.value))}
-                className="w-full text-xs font-mono font-bold"
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block font-bold text-slate-700">
-                Evaluation Feedback &amp; Rubric Remarks *
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={reviewFeedback}
-                onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder="Detailed remarks on code architecture, test coverage, and documentation..."
-                className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-
-            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-              <Button
-                variant="outline"
-                type="button"
-                size="sm"
-                onClick={() => setReviewModalOpen(false)}
-                className="rounded-xl text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isReviewing}
-                className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold rounded-xl text-xs px-4"
-              >
-                {isReviewing ? "Saving..." : "Submit Evaluation & Grade"}
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* CREATE ACTIVITY MODAL */}
-      <Modal isOpen={createModalOpen} onClose={() => setCreateModalOpen(false)} title="Create New Academic Activity">
-        <form onSubmit={handleCreateActivity} className="space-y-4 text-xs">
-          <div className="space-y-1">
-            <label className="font-semibold text-slate-700">Activity Title *</label>
-            <Input
-              placeholder="e.g. Microservices CI/CD Pipeline on AWS"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="font-semibold text-slate-700">Description *</label>
-            <textarea
-              rows={2}
-              placeholder="Provide a concise objective and scope for the student..."
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:outline-none focus:border-red-500"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Department *</label>
-              <select
-                value={newDeptId}
-                onChange={(e) => setNewDeptId(e.target.value)}
-                className="w-full text-xs rounded-xl border border-slate-300 p-2.5 bg-white"
-              >
-                {INSTITUTE_CONFIG.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Category *</label>
-              <select
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value as ActivityCategory)}
-                className="w-full text-xs rounded-xl border border-slate-300 p-2.5 bg-white"
-              >
-                <option value="PROJECT_PRACTICUM">Project Practicum</option>
-                <option value="RESEARCH_PAPER">Research Paper</option>
-                <option value="TECHNICAL_ASSESSMENT">Technical Assessment</option>
-                <option value="LAB_EXERCISE">Lab Exercise</option>
-                <option value="WORKSHOP_CHALLENGE">Workshop Challenge</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Submission Deadline *</label>
-              <Input
-                type="date"
-                value={newDeadline}
-                onChange={(e) => setNewDeadline(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Max Score Points</label>
-              <Input
-                type="number"
-                value={newMaxScore}
-                onChange={(e) => setNewMaxScore(Number(e.target.value))}
-                min={10}
-                max={500}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="font-semibold text-slate-700">Detailed Instructions &amp; Deliverables</label>
-            <textarea
-              rows={3}
-              placeholder="1. Step-by-step deliverable guidelines..."
-              value={newInstructions}
-              onChange={(e) => setNewInstructions(e.target.value)}
-              className="w-full text-xs rounded-xl border border-slate-300 p-2.5 focus:outline-none focus:border-red-500"
-            />
-          </div>
-
-          <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-100">
-            <Button variant="outline" type="button" onClick={() => setCreateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={isCreating}
-              className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold rounded-xl"
-            >
-              Publish Activity
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

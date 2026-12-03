@@ -7,6 +7,7 @@ import {
   Eye,
   Search,
   Loader2,
+  ArrowLeft,
 } from "lucide-react";
 import { AdminTopbar } from "@/components/admin/topbar";
 import { Card, CardContent } from "@/components/ui/card";
@@ -161,18 +162,6 @@ export default function AdminRegistrationsPage() {
       <AdminTopbar title="Registration Applications" />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-6">
-        {/* Header with quick stats & actions */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Candidate Applications & Approvals
-            </h2>
-            <p className="text-xs text-slate-500">
-              Review verified applicants, validate academic background, and issue Offer Letters.
-            </p>
-          </div>
-        </div>
-
         {message && (
           <div
             className={`p-3.5 rounded-xl border text-xs font-semibold ${
@@ -184,6 +173,157 @@ export default function AdminRegistrationsPage() {
             {message.text}
           </div>
         )}
+
+        {selectedReg ? (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedReg(null)}
+                  className="rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-1.5" />
+                  Back to Applications
+                </Button>
+                <div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                      Review Application: {selectedReg.application_number}
+                    </h2>
+                    <StatusBadge status={selectedReg.status} />
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {selectedReg.student_profiles?.profiles?.full_name} • {selectedReg.student_profiles?.profiles?.email}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setRejectModalOpen(true)}
+                  disabled={actionLoading || selectedReg.status === "REJECTED"}
+                >
+                  <XCircle className="w-4 h-4 mr-1.5" />
+                  Reject
+                </Button>
+                <Button
+                  variant="success"
+                  size="sm"
+                  onClick={() => handleApprove(selectedReg)}
+                  isLoading={actionLoading}
+                  disabled={selectedReg.status === "APPROVED"}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                  Approve Student
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs text-slate-700">
+              {/* Section 1: Personal */}
+              <Card className="border-slate-200/90 shadow-2xs">
+                <CardContent className="p-6 space-y-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
+                    1. Personal Details
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-slate-400">Full Name</span>
+                      <p className="font-semibold text-slate-900 mt-0.5 text-sm">
+                        {selectedReg.student_profiles?.profiles?.full_name || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Email Address</span>
+                      <p className="font-semibold text-slate-900 mt-0.5 break-all">
+                        {selectedReg.student_profiles?.profiles?.email || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Mobile Number</span>
+                      <p className="font-semibold text-slate-900 mt-0.5">
+                        {selectedReg.student_profiles?.profiles?.mobile || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Status</span>
+                      <div className="mt-1">
+                        <StatusBadge status={selectedReg.status} />
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Section 2: Academic */}
+              <Card className="border-slate-200/90 shadow-2xs">
+                <CardContent className="p-6 space-y-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
+                    2. Academic Background
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-slate-400">College</span>
+                      <p className="font-semibold text-slate-900 mt-0.5">
+                        {selectedReg.student_profiles?.college || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">University</span>
+                      <p className="font-semibold text-slate-900 mt-0.5">
+                        {selectedReg.student_profiles?.university || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Degree</span>
+                      <p className="font-semibold text-slate-900 mt-0.5">
+                        {selectedReg.student_profiles?.course || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Domain</span>
+                      <p className="font-semibold text-blue-700 mt-0.5">
+                        {selectedReg.student_profiles?.technology || "—"}
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Section 3: Registration Status */}
+            <Card className="border-blue-200/80 bg-blue-50/60 shadow-2xs">
+              <CardContent className="p-5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                    3. Registration Mode
+                  </h4>
+                  <span className="text-blue-700 font-bold">100% Free Registration ✓</span>
+                </div>
+                <p className="text-xs text-blue-700">
+                  Student verified via 6-digit email OTP. Program enrollment fees apply upon cohort selection.
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          <>
+            {/* Header with quick stats & actions */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Candidate Applications & Approvals
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Review verified applicants, validate academic background, and issue Offer Letters.
+                </p>
+              </div>
+            </div>
 
         {/* Filters */}
         <Card className="border-slate-200/90 shadow-2xs">
@@ -295,92 +435,9 @@ export default function AdminRegistrationsPage() {
             )}
           </CardContent>
         </Card>
+          </>
+        )}
       </main>
-
-      {/* REVIEW STUDENT MODAL (Section 49) */}
-      {selectedReg && (
-        <Modal
-          isOpen={!!selectedReg}
-          onClose={() => setSelectedReg(null)}
-          title={`Review Application: ${selectedReg.application_number}`}
-          maxWidth="lg"
-        >
-          <div className="space-y-5 text-xs text-slate-700">
-            {/* Section 1: Personal */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-900">
-                1. Personal Details
-              </h4>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div><span className="text-slate-400">Name:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.profiles?.full_name}</p></div>
-                <div><span className="text-slate-400">Email:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.profiles?.email}</p></div>
-                <div><span className="text-slate-400">Mobile:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.profiles?.mobile}</p></div>
-                <div><span className="text-slate-400">Status:</span> <StatusBadge status={selectedReg.status} /></div>
-              </div>
-            </div>
-
-            {/* Section 2: Academic */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-900">
-                2. Academic Background
-              </h4>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div><span className="text-slate-400">College:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.college}</p></div>
-                <div><span className="text-slate-400">University:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.university}</p></div>
-                <div><span className="text-slate-400">Degree:</span> <p className="font-semibold text-slate-900">{selectedReg.student_profiles?.course}</p></div>
-                <div><span className="text-slate-400">Domain:</span> <p className="font-semibold text-blue-700">{selectedReg.student_profiles?.technology}</p></div>
-              </div>
-            </div>
-
-            {/* Section 3: Registration Status */}
-            <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-1">
-              <div className="flex items-center justify-between">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
-                  3. Registration Mode
-                </h4>
-                <span className="text-blue-700 font-bold">100% Free Registration ✓</span>
-              </div>
-              <p className="text-[11px] text-blue-700">
-                Student verified via 6-digit email OTP. Program enrollment fees apply upon cohort selection.
-              </p>
-            </div>
-
-            {/* Actions (Section 15) */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => setRejectModalOpen(true)}
-                disabled={actionLoading || selectedReg.status === "REJECTED"}
-              >
-                <XCircle className="w-4 h-4 mr-1.5" />
-                Reject
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedReg(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="success"
-                  size="sm"
-                  onClick={() => handleApprove(selectedReg)}
-                  isLoading={actionLoading}
-                  disabled={selectedReg.status === "APPROVED"}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                >
-                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                  Approve Student
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Modal>
-      )}
 
       {/* REJECT CONFIRMATION MODAL WITH REQUIRED REASON (Section 49) */}
       {rejectModalOpen && (

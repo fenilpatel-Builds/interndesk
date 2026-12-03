@@ -5,8 +5,8 @@ import { AdminTopbar } from "@/components/admin/topbar";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import {
+  ArrowLeft,
   Eye,
   CheckCircle2,
   Calendar,
@@ -226,6 +226,110 @@ export default function AdminDailyReportsPage() {
       <AdminTopbar title="Daily Work Reports" />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-5">
+        {selectedReport ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedReport(null)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-2xs cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 text-[#0F4C81]" />
+                <span>Back to Daily Work Reports</span>
+              </button>
+            </div>
+
+            <Card className="p-6 border-slate-200 bg-white rounded-2xl shadow-xs space-y-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-black text-slate-900">
+                    Daily Report: {selectedReport.studentName} ({getWeekdayName(selectedReport.date)}, {formatDate(selectedReport.date)})
+                  </h2>
+                  <p className="text-xs font-mono text-slate-500 mt-0.5">
+                    {selectedReport.studentEmail} • {selectedReport.entries.length} Activity Slots
+                  </p>
+                </div>
+                <StatusBadge status={selectedReport.status} />
+              </div>
+
+              <div className="space-y-2.5">
+                <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">
+                  Work Breakdown ({selectedReport.entries.length} Slots)
+                </h4>
+                {selectedReport.entries.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>No itemized work entries recorded.</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {selectedReport.entries.map((ent, i) => (
+                      <div
+                        key={ent.id || i}
+                        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-4"
+                      >
+                        <span className="font-mono font-bold text-blue-700 w-36 shrink-0">
+                          {ent.time}
+                        </span>
+                        <span className="text-slate-800 font-medium leading-relaxed">{ent.desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5 pt-2">
+                <label className="block font-bold text-slate-700">
+                  Mentor Comment / Feedback
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Add mentor feedback or guidance..."
+                  value={mentorComment}
+                  onChange={(e) => setMentorComment(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:outline-none focus:border-blue-600 bg-white"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedReport(null)}
+                  className="cursor-pointer rounded-xl"
+                >
+                  Back to Reports
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSubmittingReview}
+                    onClick={() => handleReview("NEEDS_REVISION")}
+                    className="cursor-pointer rounded-xl"
+                  >
+                    Request Revision
+                  </Button>
+                  <Button
+                    variant="success"
+                    size="sm"
+                    disabled={isSubmittingReview}
+                    onClick={() => handleReview("REVIEWED")}
+                    className="cursor-pointer rounded-xl"
+                  >
+                    {isSubmittingReview ? (
+                      <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                    )}
+                    Approve &amp; Mark Reviewed
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <>
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -535,86 +639,9 @@ export default function AdminDailyReportsPage() {
             itemLabel="reports"
           />
         </Card>
+          </>
+        )}
       </main>
-
-      {selectedReport && (
-        <Modal
-          isOpen={!!selectedReport}
-          onClose={() => setSelectedReport(null)}
-          title={`Daily Report: ${selectedReport.studentName} (${getWeekdayName(selectedReport.date)}, ${formatDate(selectedReport.date)})`}
-          maxWidth="lg"
-        >
-          <div className="space-y-4 text-xs">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">
-                  Work Breakdown ({selectedReport.entries.length} Slots)
-                </h4>
-                <span className="text-[11px] font-mono text-slate-500">
-                  {selectedReport.studentEmail}
-                </span>
-              </div>
-              {selectedReport.entries.length === 0 ? (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>No itemized work entries recorded.</span>
-                </div>
-              ) : (
-                selectedReport.entries.map((ent, i) => (
-                  <div
-                    key={ent.id || i}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-3"
-                  >
-                    <span className="font-mono font-bold text-blue-700 w-32 shrink-0">
-                      {ent.time}
-                    </span>
-                    <span className="text-slate-800 font-medium">{ent.desc}</span>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <label className="block font-semibold text-slate-700">
-                Mentor Comment / Feedback
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Add mentor feedback or guidance..."
-                value={mentorComment}
-                onChange={(e) => setMentorComment(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs focus:outline-none focus:border-blue-600"
-              />
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isSubmittingReview}
-                onClick={() => handleReview("NEEDS_REVISION")}
-                className="cursor-pointer rounded-xl"
-              >
-                Request Revision
-              </Button>
-              <Button
-                variant="success"
-                size="sm"
-                disabled={isSubmittingReview}
-                onClick={() => handleReview("REVIEWED")}
-                className="cursor-pointer rounded-xl"
-              >
-                {isSubmittingReview ? (
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                )}
-                Approve &amp; Mark Reviewed
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }
