@@ -22,20 +22,17 @@ export default function AdminStudentProfilePage() {
       <main className="flex-1 overflow-y-auto p-6">
         <Suspense
           fallback={
-            <div className="space-y-6 animate-pulse">
+            <div className="space-y-4 animate-pulse">
               <div className="h-9 w-40 bg-white border border-slate-200 rounded-xl" />
               <Card className="border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
-                <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 p-6 flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-white/20 shrink-0" />
-                  <div className="space-y-2.5 flex-1">
-                    <div className="h-6 w-52 bg-white/25 rounded-lg" />
-                    <div className="h-3.5 w-80 max-w-full bg-white/15 rounded-md" />
+                <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 p-5 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 flex-1">
+                    <div className="w-14 h-14 rounded-2xl bg-white/20 shrink-0" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-5 w-48 bg-white/25 rounded-lg" />
+                      <div className="h-3.5 w-72 max-w-full bg-white/15 rounded-md" />
+                    </div>
                   </div>
-                </div>
-                <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100">
-                  <div className="h-16 rounded-xl bg-slate-100" />
-                  <div className="h-16 rounded-xl bg-slate-100" />
-                  <div className="h-16 rounded-xl bg-slate-100" />
                 </div>
               </Card>
             </div>

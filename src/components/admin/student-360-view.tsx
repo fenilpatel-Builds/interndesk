@@ -373,11 +373,13 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
   const profile = data?.profile;
   const stats = data?.summaryStats;
 
+  const [expandedTimeline, setExpandedTimeline] = useState(false);
+
   const tabs: Array<{ key: TabKey; label: string; count?: number; icon: React.ReactNode }> = [
     { key: "ALL", label: "Full Overview", icon: <Sparkles className="w-3.5 h-3.5" /> },
     {
       key: "LETTERS",
-      label: "Letters & Certificates",
+      label: "Letters & Certs",
       count: (stats?.totalDocuments ?? 0) + (stats?.passedAssessments ?? 0),
       icon: <FileText className="w-3.5 h-3.5" />,
     },
@@ -395,19 +397,19 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
     },
     {
       key: "TASKS",
-      label: "Tasks & History",
+      label: "Tasks",
       count: stats?.totalTasks,
       icon: <CheckSquare className="w-3.5 h-3.5" />,
     },
     {
       key: "ATTENDANCE",
-      label: "Attendance & Sessions",
+      label: "Attendance",
       count: stats?.totalAttendanceDays,
       icon: <Clock className="w-3.5 h-3.5" />,
     },
     {
       key: "EXAMS",
-      label: "Exams & Assessments",
+      label: "Exams",
       count: (stats?.totalAssessments ?? 0) + (stats?.totalActivitySubmissions ?? 0),
       icon: <Award className="w-3.5 h-3.5" />,
     },
@@ -511,36 +513,37 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
       )}
 
       {loading && !data ? (
-        <div className="space-y-6 animate-pulse">
+        <div className="space-y-4 animate-pulse">
           <Card className="border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
-            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 p-6 flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-white/20 shrink-0" />
-              <div className="space-y-2.5 flex-1">
-                <div className="h-6 w-52 bg-white/25 rounded-lg" />
-                <div className="h-3.5 w-80 max-w-full bg-white/15 rounded-md" />
+            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-4 flex-1">
+                <div className="w-14 h-14 rounded-2xl bg-white/20 shrink-0" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-5 w-48 bg-white/25 rounded-lg" />
+                  <div className="h-3.5 w-72 max-w-full bg-white/15 rounded-md" />
+                </div>
+              </div>
+              <div className="hidden lg:block space-y-2 w-56">
+                <div className="h-3.5 bg-white/20 rounded" />
+                <div className="h-3.5 bg-white/15 rounded" />
               </div>
             </div>
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100">
-              <div className="h-16 rounded-xl bg-slate-100" />
-              <div className="h-16 rounded-xl bg-slate-100" />
-              <div className="h-16 rounded-xl bg-slate-100" />
-            </div>
-            <div className="p-5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="p-3.5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {Array.from({ length: 6 }).map((_, idx) => (
-                <div key={idx} className="h-20 rounded-xl bg-white border border-slate-200" />
+                <div key={idx} className="h-18 rounded-xl bg-white border border-slate-200" />
               ))}
             </div>
           </Card>
-          <div className="h-12 rounded-2xl bg-white border border-slate-200" />
-          <div className="h-44 rounded-2xl bg-white border border-slate-200" />
+          <div className="h-11 rounded-2xl bg-white border border-slate-200" />
+          <div className="h-40 rounded-2xl bg-white border border-slate-200" />
         </div>
       ) : profile && stats ? (
         <>
           {/* Hero Profile Card */}
           <Card className="border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
-            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 text-white px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-start sm:items-center gap-4 min-w-0">
-                <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-xl tracking-tight shrink-0">
+                <div className="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-lg tracking-tight shrink-0">
                   {profile.name
                     .split(" ")
                     .map((n) => n[0])
@@ -548,9 +551,9 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                     .slice(0, 2)
                     .toUpperCase()}
                 </div>
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="text-xl sm:text-2xl font-black tracking-tight truncate">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-black tracking-tight truncate">
                       {profile.name}
                     </h2>
                     <StatusBadge status={profile.status} />
@@ -571,40 +574,39 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
-                  <Building2 className="w-3.5 h-3.5 text-[#0F4C81]" />
-                  College / Institute
-                </span>
-                <p className="font-bold text-slate-900">{profile.college}</p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
-                  <GraduationCap className="w-3.5 h-3.5 text-[#0F4C81]" />
-                  University
-                </span>
-                <p className="font-bold text-slate-900">{profile.university}</p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-400">
-                  Today&apos;s Shift Status
-                </span>
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <StatusBadge status={stats.todayAttendanceStatus} />
-                  {data.attendance.today && (
-                    <span className="text-[11px] font-bold text-emerald-700">
-                      {formatDurationMinutes(data.attendance.today.workedMinutes)}
-                    </span>
-                  )}
+              <div className="lg:text-right text-xs text-blue-100 space-y-1 shrink-0 border-t border-white/15 pt-2.5 lg:border-t-0 lg:pt-0">
+                <div className="flex items-center lg:justify-end gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                  <span className="text-blue-200">College:</span>
+                  <span className="font-bold text-white">{profile.college}</span>
+                </div>
+                <div className="flex items-center lg:justify-end gap-1.5">
+                  <GraduationCap className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                  <span className="text-blue-200">University:</span>
+                  <span className="font-bold text-white">{profile.university}</span>
+                </div>
+                <div className="flex items-center lg:justify-end gap-2 pt-0.5">
+                  <span className="text-[11px] text-blue-200">Today&apos;s Shift:</span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-bold text-white">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        stats.todayAttendanceStatus === "WORKING"
+                          ? "bg-emerald-400"
+                          : stats.todayAttendanceStatus === "ON_BREAK"
+                          ? "bg-amber-400"
+                          : "bg-slate-300"
+                      }`}
+                    />
+                    <span>{stats.todayAttendanceStatus.replace(/_/g, " ")}</span>
+                    <span>• {formatDurationMinutes(data.attendance.today?.workedMinutes || 0)}</span>
+                  </span>
                 </div>
               </div>
             </div>
 
             {/* 6 Live KPI Strip Cards */}
-            <div className="p-5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="p-3.5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <button
                 type="button"
                 onClick={() => selectTab("LETTERS")}
@@ -788,13 +790,13 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
           ) : (
             <>
               {/* Section Filter Tabs */}
-              <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-1.5 shadow-2xs">
+              <div className="bg-white rounded-2xl border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-1 flex-wrap lg:flex-nowrap shadow-2xs">
                 {tabs.map((tab) => (
                   <button
                     key={tab.key}
                     type="button"
                     onClick={() => selectTab(tab.key)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
                       activeTab === tab.key
                         ? "bg-[#0F4C81] text-white shadow-xs"
                         : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
@@ -819,8 +821,8 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               {/* SECTION: LETTERS & CERTIFICATES */}
               {showSection("LETTERS") && (
-                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-2">
                       <FileText className="w-4 h-4 text-[#0F4C81]" />
                       <h3 className="text-sm font-extrabold text-slate-900">
@@ -838,7 +840,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                               value={docSearch}
                               onChange={(e) => setDocSearch(e.target.value)}
                               placeholder="Search title or ref..."
-                              className="pl-8 pr-3 py-1 text-[11px] rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500 w-44"
+                              className="pl-8 pr-3 py-1 text-[11px] rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500 w-40"
                             />
                           </div>
                           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
@@ -847,7 +849,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                 key={f}
                                 type="button"
                                 onClick={() => setDocFilter(f)}
-                                className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
                                   docFilter === f
                                     ? "bg-[#0F4C81] text-white"
                                     : "text-slate-600 hover:text-slate-900"
@@ -859,68 +861,65 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                           </div>
                         </>
                       )}
-                      <span className="text-[11px] font-bold text-slate-500">
-                        {data.documents.length} document(s) • {stats.passedAssessments} exam cert(s)
-                      </span>
+                      {activeTab === "ALL" && filteredDocs.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => selectTab("LETTERS")}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                        >
+                          View all {filteredDocs.length} →
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {data.documents.length === 0 ? (
-                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No official letters or internship certificates have been generated for this student yet.
                     </div>
                   ) : filteredDocs.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No documents match the current filter.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
-                      {filteredDocs.map((doc) => (
+                      {(activeTab === "ALL" ? filteredDocs.slice(0, 3) : filteredDocs).map((doc) => (
                         <div
                           key={doc.id}
-                          className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5"
+                          className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors space-y-2"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-bold text-slate-900 text-sm">{doc.title}</span>
+                          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+                                  {doc.title}
+                                </span>
                                 <StatusBadge status={doc.status} />
                                 {doc.attached_file?.name && (
-                                  <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">
+                                  <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full truncate max-w-44">
                                     Attached: {doc.attached_file.name}
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                                <span>
-                                  Doc Ref: <strong className="font-mono text-slate-800">{doc.document_number}</strong>
-                                </span>
-                                <span>•</span>
-                                <span>Issued: {doc.issued_date}</span>
-                                <span>•</span>
-                                <span>Role: {doc.recipient_role}</span>
-                                {doc.verification_code && (
-                                  <>
-                                    <span>•</span>
-                                    <span className="font-mono">Verify: {doc.verification_code}</span>
-                                  </>
-                                )}
+                              <div className="text-[11px] text-slate-500 truncate">
+                                Doc Ref: <strong className="font-mono text-slate-800">{doc.document_number}</strong> • Issued: {doc.issued_date} • Role: {doc.recipient_role}
+                                {doc.verification_code ? ` • Verify: ${doc.verification_code}` : ""}
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
                                 disabled={previewLoadingId === doc.id}
                                 onClick={() => handlePreviewLetterPdf(doc)}
-                                className="text-xs font-bold h-8 px-3 rounded-xl cursor-pointer bg-white border-blue-200 text-[#0F4C81] hover:bg-blue-50 flex items-center gap-1.5"
+                                className="text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer bg-white border-blue-200 text-[#0F4C81] hover:bg-blue-50 flex items-center gap-1"
                               >
                                 {previewLoadingId === doc.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <Loader2 className="w-3 h-3 animate-spin" />
                                 ) : (
-                                  <Eye className="w-3.5 h-3.5" />
+                                  <Eye className="w-3 h-3" />
                                 )}
                                 <span>Preview</span>
                               </Button>
@@ -933,7 +932,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                   onClick={() =>
                                     setExpandedDocId(expandedDocId === doc.id ? null : doc.id)
                                   }
-                                  className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white"
+                                  className="text-[11px] h-7 px-2.5 rounded-lg cursor-pointer bg-white"
                                 >
                                   {expandedDocId === doc.id ? "Hide Text" : "Read Text"}
                                 </Button>
@@ -944,12 +943,12 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                 size="sm"
                                 disabled={downloadingDocId === doc.id}
                                 onClick={() => handleDownloadLetterPdf(doc)}
-                                className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white text-xs font-bold h-8 px-3.5 rounded-xl cursor-pointer flex items-center gap-1.5"
+                                className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer flex items-center gap-1"
                               >
                                 {downloadingDocId === doc.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <Loader2 className="w-3 h-3 animate-spin" />
                                 ) : (
-                                  <Download className="w-3.5 h-3.5" />
+                                  <Download className="w-3 h-3" />
                                 )}
                                 <span>Download PDF</span>
                               </Button>
@@ -957,7 +956,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                           </div>
 
                           {expandedDocId === doc.id && doc.description_content && (
-                            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed text-xs">
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed text-xs">
                               {doc.description_content}
                             </div>
                           )}
@@ -967,39 +966,40 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                   )}
 
                   {data.assessments.some((a) => a.passed) && (
-                    <div className="space-y-2.5 pt-2">
+                    <div className="space-y-2 pt-1">
                       <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                         Earned Assessment Certificates
                       </h4>
                       <div className="divide-y divide-emerald-200 rounded-xl border border-emerald-200 bg-emerald-50/30 overflow-hidden">
                         {data.assessments
                           .filter((a) => a.passed)
+                          .slice(0, activeTab === "ALL" ? 3 : data.assessments.length)
                           .map((attempt) => (
                             <div
                               key={`cert_${attempt.id}`}
-                              className="p-3.5 flex flex-wrap items-center justify-between gap-2"
+                              className="px-3.5 py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5"
                             >
-                              <div>
-                                <p className="font-bold text-slate-900">
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900 truncate">
                                   {attempt.assessment_title} — Merit Certificate
                                 </p>
-                                <p className="text-[11px] text-slate-600">
+                                <p className="text-[11px] text-slate-600 truncate">
                                   Score: <strong>{attempt.percentage}%</strong> ({attempt.score}/{attempt.total_marks}) • {formatDateTimeDisplay(attempt.submitted_at)}
                                 </p>
                               </div>
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="outline"
                                   disabled={previewLoadingId === attempt.id}
                                   onClick={() => handlePreviewExamCertPdf(attempt)}
-                                  className="text-xs font-bold h-8 px-3 rounded-xl cursor-pointer bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5"
+                                  className="text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1"
                                 >
                                   {previewLoadingId === attempt.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <Loader2 className="w-3 h-3 animate-spin" />
                                   ) : (
-                                    <Eye className="w-3.5 h-3.5" />
+                                    <Eye className="w-3 h-3" />
                                   )}
                                   <span>Preview</span>
                                 </Button>
@@ -1008,12 +1008,12 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                   size="sm"
                                   disabled={downloadingDocId === attempt.id}
                                   onClick={() => handleDownloadExamCertPdf(attempt)}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3 rounded-xl cursor-pointer flex items-center gap-1.5"
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer flex items-center gap-1"
                                 >
                                   {downloadingDocId === attempt.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <Loader2 className="w-3 h-3 animate-spin" />
                                   ) : (
-                                    <Download className="w-3.5 h-3.5" />
+                                    <Download className="w-3 h-3" />
                                   )}
                                   <span>Download Certificate</span>
                                 </Button>
@@ -1028,8 +1028,8 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               {/* SECTION: EMAILS SENT & HISTORY */}
               {showSection("EMAILS") && (
-                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-2">
                       <Mail className="w-4 h-4 text-[#0F4C81]" />
                       <h3 className="text-sm font-extrabold text-slate-900">
@@ -1044,7 +1044,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                               key={f}
                               type="button"
                               onClick={() => setEmailFilter(f)}
-                              className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                              className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
                                 emailFilter === f
                                   ? "bg-[#0F4C81] text-white"
                                   : "text-slate-600 hover:text-slate-900"
@@ -1058,32 +1058,41 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                       <span className="text-[11px] font-semibold text-slate-500">
                         {stats.deliveredEmails} delivered • {stats.failedEmails} issues
                       </span>
+                      {activeTab === "ALL" && filteredEmails.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => selectTab("EMAILS")}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                        >
+                          View all {filteredEmails.length} →
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {data.emails.length === 0 ? (
-                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No official letter emails have been sent to this student yet.
                     </div>
                   ) : filteredEmails.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No email records match this filter.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
-                      {filteredEmails.map((mail) => {
+                      {(activeTab === "ALL" ? filteredEmails.slice(0, 3) : filteredEmails).map((mail) => {
                         const delivered = mail.status === "DELIVERED" || mail.status === "SENT";
                         const isExpanded = expandedEmailId === mail.id;
                         return (
                           <div
                             key={mail.id}
-                            className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2"
+                            className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors space-y-2"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                               <div className="space-y-0.5 min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
                                   <Send className="w-3.5 h-3.5 text-[#0F4C81] shrink-0" />
-                                  <span className="font-bold text-slate-900 text-sm">
+                                  <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
                                     {mail.emailSubject}
                                   </span>
                                   <span
@@ -1098,25 +1107,13 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                     {delivered ? `✓ ${mail.status} (${mail.provider})` : mail.status}
                                   </span>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                                  <span>
-                                    To:{" "}
-                                    <strong className="font-mono text-slate-700">
-                                      {mail.recipientEmail || "Missing Email"}
-                                    </strong>
-                                  </span>
-                                  <span>•</span>
-                                  <span>Sent: {formatDateTimeDisplay(mail.sentAt)}</span>
-                                  <span>•</span>
-                                  <span>By: {mail.sentBy}</span>
-                                  {mail.pdfFilename && (
-                                    <>
-                                      <span>•</span>
-                                      <span className="font-mono text-blue-700">
-                                        📎 {mail.pdfFilename}
-                                      </span>
-                                    </>
-                                  )}
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  To:{" "}
+                                  <strong className="font-mono text-slate-700">
+                                    {mail.recipientEmail || "Missing Email"}
+                                  </strong>{" "}
+                                  • Sent: {formatDateTimeDisplay(mail.sentAt)} • By: {mail.sentBy}
+                                  {mail.pdfFilename ? ` • 📎 ${mail.pdfFilename}` : ""}
                                 </div>
                               </div>
 
@@ -1126,16 +1123,16 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                   size="sm"
                                   variant="outline"
                                   onClick={() => setExpandedEmailId(isExpanded ? null : mail.id)}
-                                  className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white shrink-0 inline-flex items-center gap-1"
+                                  className="text-[11px] h-7 px-2.5 rounded-lg cursor-pointer bg-white shrink-0 inline-flex items-center gap-1 whitespace-nowrap"
                                 >
                                   {isExpanded ? (
                                     <>
-                                      <ChevronUp className="w-3.5 h-3.5" />
+                                      <ChevronUp className="w-3 h-3" />
                                       <span>Hide Email</span>
                                     </>
                                   ) : (
                                     <>
-                                      <ChevronDown className="w-3.5 h-3.5" />
+                                      <ChevronDown className="w-3 h-3" />
                                       <span>View Email</span>
                                     </>
                                   )}
@@ -1164,68 +1161,74 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               {/* SECTION: DAILY WORK REPORTS */}
               {showSection("REPORTS") && (
-                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-2">
                       <ClipboardList className="w-4 h-4 text-[#0F4C81]" />
                       <h3 className="text-sm font-extrabold text-slate-900">
                         Daily Work Reports ({data.dailyReports.length})
                       </h3>
                     </div>
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {stats.submittedReports} submitted • {stats.reviewedReports} reviewed
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {stats.submittedReports} submitted • {stats.reviewedReports} reviewed
+                      </span>
+                      {activeTab === "ALL" && data.dailyReports.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => selectTab("REPORTS")}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                        >
+                          View all {data.dailyReports.length} →
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {data.dailyReports.length === 0 ? (
-                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No daily work reports submitted by this student yet.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
-                      {data.dailyReports.map((rep, idx) => {
+                      {(activeTab === "ALL" ? data.dailyReports.slice(0, 3) : data.dailyReports).map((rep, idx) => {
                         const isOpen = expandedReportId ? expandedReportId === rep.id : idx === 0;
                         return (
                           <div
                             key={rep.id}
-                            className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5"
+                            className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors space-y-2"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-bold text-slate-900 text-sm">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <span className="font-bold text-slate-900 text-xs sm:text-sm whitespace-nowrap">
                                   {formatDate(rep.date)}
                                 </span>
-                                <span className="text-[11px] text-slate-500">
-                                  ({rep.entries.length} activity slot{rep.entries.length === 1 ? "" : "s"})
+                                <span className="text-[11px] text-slate-500 truncate">
+                                  ({rep.entries.length} activity slot{rep.entries.length === 1 ? "" : "s"}) • Updated {formatDateTimeDisplay(rep.updatedAt)}
                                 </span>
                                 <StatusBadge status={rep.status} />
                               </div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] text-slate-400">
-                                  Updated {formatDateTimeDisplay(rep.updatedAt)}
-                                </span>
-                                {rep.entries.length > 0 && (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setExpandedReportId(isOpen ? "__none__" : rep.id)}
-                                    className="text-xs h-7 px-2.5 rounded-lg cursor-pointer bg-white inline-flex items-center gap-1"
-                                  >
-                                    {isOpen ? (
-                                      <>
-                                        <ChevronUp className="w-3.5 h-3.5" />
-                                        <span>Hide Slots</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <ChevronDown className="w-3.5 h-3.5" />
-                                        <span>View Slots</span>
-                                      </>
-                                    )}
-                                  </Button>
-                                )}
-                              </div>
+                              {rep.entries.length > 0 && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setExpandedReportId(isOpen ? "__none__" : rep.id)}
+                                  className="text-[11px] h-7 px-2.5 rounded-lg cursor-pointer bg-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                                >
+                                  {isOpen ? (
+                                    <>
+                                      <ChevronUp className="w-3 h-3" />
+                                      <span>Hide Slots</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ChevronDown className="w-3 h-3" />
+                                      <span>View Slots</span>
+                                    </>
+                                  )}
+                                </Button>
+                              )}
                             </div>
 
                             {isOpen && rep.entries.length > 0 && (
@@ -1257,12 +1260,12 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               {/* SECTION: ASSIGNED TASKS & HISTORY */}
               {showSection("TASKS") && (
-                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-2">
                       <CheckSquare className="w-4 h-4 text-[#0F4C81]" />
                       <h3 className="text-sm font-extrabold text-slate-900">
-                        Assigned Tasks (Individual &amp; Group) &amp; History ({data.tasks.length})
+                        Assigned Tasks &amp; History ({data.tasks.length})
                       </h3>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1273,7 +1276,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                               key={f}
                               type="button"
                               onClick={() => setTaskFilter(f)}
-                              className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                              className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
                                 taskFilter === f
                                   ? "bg-[#0F4C81] text-white"
                                   : "text-slate-600 hover:text-slate-900"
@@ -1293,54 +1296,56 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                       <span className="text-[11px] font-semibold text-slate-500">
                         {stats.completedTasks} completed • {stats.inProgressTasks} in progress
                       </span>
+                      {activeTab === "ALL" && filteredTasks.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => selectTab("TASKS")}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                        >
+                          View all {filteredTasks.length} →
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {data.tasks.length === 0 ? (
-                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No tasks have been assigned individually or via group projects to this student yet.
                     </div>
                   ) : filteredTasks.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No tasks match this filter.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
-                      {filteredTasks.map((task) => {
+                      {(activeTab === "ALL" ? filteredTasks.slice(0, 3) : filteredTasks).map((task) => {
                     const isExpanded = expandedTaskId === task.id;
                     return (
                       <div
                         key={task.id}
-                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2.5"
+                        className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors space-y-2"
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1 flex-1 min-w-64">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900 text-sm">{task.title}</span>
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">{task.title}</span>
                               <StatusBadge status={task.status} />
                               {task.isGroupTask ? (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full shrink-0">
                                   <Users className="w-3 h-3" />
                                   Group: {task.groupName || "Team Project"}
                                 </span>
                               ) : (
-                                <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                                <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full shrink-0">
                                   Individual
                                 </span>
                               )}
-                              <span className="text-[10px] font-bold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full">
+                              <span className="text-[10px] font-bold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full shrink-0">
                                 {task.priority}
                               </span>
                             </div>
-                            <p className="text-slate-600">{task.description}</p>
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                              <span>Due: {task.dueAt}</span>
-                              <span>•</span>
-                              <span>Tech: {task.technology}</span>
-                              <span>•</span>
-                              <span>
-                                Progress: <strong className="text-slate-900">{task.progress}%</strong>
-                              </span>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {task.description} • Due: {task.dueAt} • Tech: {task.technology} • Progress: <strong className="text-slate-900">{task.progress}%</strong>
                             </div>
                           </div>
 
@@ -1349,12 +1354,12 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                             size="sm"
                             variant="outline"
                             onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
-                            className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white shrink-0"
+                            className="text-[11px] h-7 px-2.5 rounded-lg cursor-pointer bg-white shrink-0 whitespace-nowrap"
                           >
-                            <History className="w-3.5 h-3.5 mr-1.5" />
+                            <History className="w-3 h-3 mr-1" />
                             {isExpanded
                               ? "Hide History"
-                              : `Timeline & Notes (${task.history?.length || 0})`}
+                              : `Timeline (${task.history?.length || 0})`}
                           </Button>
                         </div>
 
@@ -1546,40 +1551,48 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
           {/* SECTION: EXAMS & ASSESSMENTS */}
           {showSection("EXAMS") && (
-            <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                 <div className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-[#0F4C81]" />
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    Assessments &amp; Exam Certificates
+                    Assessments &amp; Exam Certificates ({data.assessments.length})
                   </h3>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {data.assessments.length} assessment(s) • {stats.passedAssessments} passed
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {data.assessments.length} assessment(s) • {stats.passedAssessments} passed
+                  </span>
+                  {activeTab === "ALL" && data.assessments.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => selectTab("EXAMS")}
+                      className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                    >
+                      View all {data.assessments.length} →
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="space-y-4">
-                <div className="space-y-2.5">
-                  <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    Exam Attempts ({data.assessments.length})
-                  </h4>
+              <div className="space-y-3">
+                <div className="space-y-2">
                   {data.assessments.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
                       No exam attempts recorded yet.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
-                      {data.assessments.map((att) => (
+                      {(activeTab === "ALL" ? data.assessments.slice(0, 3) : data.assessments).map((att) => (
                         <div
                           key={att.id}
-                          className="p-3.5 hover:bg-slate-50/70 transition-colors flex flex-wrap items-center justify-between gap-2"
+                          className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-2.5"
                         >
-                          <div className="space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900">{att.assessment_title}</span>
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-bold text-slate-900 truncate">{att.assessment_title}</span>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                                   att.passed
                                     ? "bg-emerald-100 text-emerald-800"
                                     : "bg-red-100 text-red-800"
@@ -1588,24 +1601,24 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                 {att.passed ? `PASSED (${att.percentage}%)` : `NOT PASSED (${att.percentage}%)`}
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-slate-500 truncate">
                               Score: {att.score}/{att.total_marks} • Proctoring: {att.proctoring_flag} • {formatDateTimeDisplay(att.submitted_at)}
                             </p>
                           </div>
                           {att.passed && (
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
                                 disabled={previewLoadingId === att.id}
                                 onClick={() => handlePreviewExamCertPdf(att)}
-                                className="text-xs font-bold h-8 px-2.5 rounded-xl cursor-pointer bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1"
+                                className="text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1"
                               >
                                 {previewLoadingId === att.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <Loader2 className="w-3 h-3 animate-spin" />
                                 ) : (
-                                  <Eye className="w-3.5 h-3.5" />
+                                  <Eye className="w-3 h-3" />
                                 )}
                                 <span>Preview</span>
                               </Button>
@@ -1614,9 +1627,9 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                                 size="sm"
                                 disabled={downloadingDocId === att.id}
                                 onClick={() => handleDownloadExamCertPdf(att)}
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3 rounded-xl cursor-pointer flex items-center gap-1"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold h-7 px-2.5 rounded-lg cursor-pointer flex items-center gap-1"
                               >
-                                <Download className="w-3.5 h-3.5" />
+                                <Download className="w-3 h-3" />
                                 <span>Cert PDF</span>
                               </Button>
                             </div>
@@ -1676,70 +1689,81 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
             </Card>
           )}
 
-          {/* UNIFIED ACTIVITY TIMELINE ON FULL OVERVIEW */}
-          {activeTab === "ALL" && (
-            <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <History className="w-4 h-4 text-[#0F4C81]" />
-                  Combined Student Timeline ({data.timeline.length})
-                </h3>
-                <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Live synced
-                </span>
-              </div>
+              {/* UNIFIED ACTIVITY TIMELINE ON FULL OVERVIEW */}
+              {activeTab === "ALL" && (
+                <Card className="p-4 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                      <History className="w-4 h-4 text-[#0F4C81]" />
+                      Combined Student Timeline ({data.timeline.length})
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      {data.timeline.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedTimeline((v) => !v)}
+                          className="text-[11px] font-bold text-[#0F4C81] hover:underline cursor-pointer"
+                        >
+                          {expandedTimeline ? "Show less" : `Show all ${data.timeline.length}`}
+                        </button>
+                      )}
+                      <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Live synced
+                      </span>
+                    </div>
+                  </div>
 
-              {data.timeline.length === 0 ? (
-                <p className="text-slate-500 text-center py-6">
-                  No timeline events recorded for this student yet.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {data.timeline.slice(0, 30).map((item) => {
-                    const targetTab: TabKey =
-                      item.category === "DOCUMENT"
-                        ? "LETTERS"
-                        : item.category === "EMAIL"
-                        ? "EMAILS"
-                        : item.category === "DAILY_REPORT"
-                        ? "REPORTS"
-                        : item.category === "TASK"
-                        ? "TASKS"
-                        : item.category === "ATTENDANCE"
-                        ? "ATTENDANCE"
-                        : "EXAMS";
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => selectTab(targetTab)}
-                        className="w-full text-left py-2.5 px-2 rounded-lg hover:bg-slate-50 transition-colors flex flex-wrap items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                              {item.category.replace("_", " ")}
-                            </span>
-                            <span className="font-bold text-slate-900 truncate">
-                              {item.title}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">{item.subtitle}</p>
-                        </div>
-                        <div className="text-right shrink-0 space-y-0.5">
-                          <StatusBadge status={item.status} />
-                          <div className="text-[10px] text-slate-400">
-                            {formatDateTimeDisplay(item.timestamp)}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  {data.timeline.length === 0 ? (
+                    <p className="text-slate-500 text-center py-4">
+                      No timeline events recorded for this student yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {(expandedTimeline ? data.timeline : data.timeline.slice(0, 6)).map((item) => {
+                        const targetTab: TabKey =
+                          item.category === "DOCUMENT"
+                            ? "LETTERS"
+                            : item.category === "EMAIL"
+                            ? "EMAILS"
+                            : item.category === "DAILY_REPORT"
+                            ? "REPORTS"
+                            : item.category === "TASK"
+                            ? "TASKS"
+                            : item.category === "ATTENDANCE"
+                            ? "ATTENDANCE"
+                            : "EXAMS";
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => selectTab(targetTab)}
+                            className="w-full text-left py-2 px-2 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1 flex items-center gap-2">
+                              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                                {item.category.replace("_", " ")}
+                              </span>
+                              <span className="font-bold text-slate-900 truncate">
+                                {item.title}
+                              </span>
+                              <span className="hidden sm:inline text-[11px] text-slate-400 truncate">
+                                — {item.subtitle}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <StatusBadge status={item.status} />
+                              <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                {formatDateTimeDisplay(item.timestamp)}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
               )}
-            </Card>
-          )}
             </>
           )}
         </>
