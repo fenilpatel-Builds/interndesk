@@ -6,11 +6,12 @@ import { activityStore } from "../../../../lib/institute/activity-store";
 import { documentStore } from "../../../../lib/documents/document-store";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 import { isUserAdmin } from "../../../../lib/auth/admin-whitelist";
-import { getUnifiedStudentList } from "../../../../lib/students/student-roster";
+import { getUnifiedStudentList, invalidateRosterCache } from "../../../../lib/students/student-roster";
 
-export async function GET() {
+export async function GET(request?: NextRequest) {
   try {
-    const students = await getUnifiedStudentList();
+    const forceRefresh = request?.nextUrl?.searchParams?.get("refresh") === "1";
+    const students = await getUnifiedStudentList({ forceRefresh });
     return NextResponse.json({ students });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to load students";
@@ -125,6 +126,8 @@ export async function DELETE(request: NextRequest) {
 
       deletedCount++;
     }
+
+    invalidateRosterCache();
 
     return NextResponse.json({
       success: true,

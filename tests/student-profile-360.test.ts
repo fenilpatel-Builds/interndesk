@@ -156,6 +156,8 @@ describe("Admin Student 360 Full Profile API & Aggregation", () => {
     if (!full) return;
 
     expect(full.profile.email).toBe(studentEmail);
+    expect("program" in full.profile).toBe(false);
+    expect("enrollmentId" in full.profile).toBe(false);
     expect(full.documents).toHaveLength(1);
     expect(full.documents[0].recipient_email.toLowerCase()).toBe(studentEmail);
 

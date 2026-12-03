@@ -86,6 +86,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
   const [activeTab, setActiveTab] = useState<TabKey>("ALL");
   const [data, setData] = useState<StudentProfile360Data | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
@@ -93,14 +94,20 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadFullProfile = async () => {
+  const cacheKey = `interndesk_student_360_${(email || id || "unknown").toLowerCase().trim()}`;
+
+  const loadFullProfile = async (forceRefresh = false, hasCachedData = false) => {
     if (!email && !id) {
       setErrorMsg("No student selected. Go back to All Students and pick a student.");
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (forceRefresh || hasCachedData) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setErrorMsg(null);
     try {
       const qs = new URLSearchParams({
@@ -108,6 +115,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
         id: id || "",
         name: name || "",
       });
+      if (forceRefresh) qs.set("refresh", "1");
       const res = await fetch(`/api/admin/students/profile?${qs.toString()}`, {
         cache: "no-store",
       });
@@ -115,18 +123,41 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
       if (!res.ok || !json.profile) {
         throw new Error(json.error || "Failed to load complete student history.");
       }
-      setData(json as StudentProfile360Data);
+      const parsed = json as StudentProfile360Data;
+      setData(parsed);
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify(parsed));
+      } catch {
+        // Ignore quota errors
+      }
     } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to load student profile."
-      );
+      if (!hasCachedData) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Unable to load student profile."
+        );
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadFullProfile();
+    let hydrated = false;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as StudentProfile360Data;
+        if (parsed && parsed.profile) {
+          setData(parsed);
+          setLoading(false);
+          hydrated = true;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+    loadFullProfile(false, hydrated);
   }, [email, id]);
 
   const handleDownloadLetterPdf = async (doc: OfficialOfferLetter) => {
@@ -214,6 +245,12 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
       if (!res.ok || !resData.success) {
         throw new Error(resData.error || "Failed to delete student record.");
       }
+      try {
+        sessionStorage.removeItem(cacheKey);
+        sessionStorage.removeItem("interndesk_students_directory_v1");
+      } catch {
+        // Ignore storage errors
+      }
       router.push("/admin/students");
     } catch (err: unknown) {
       setErrorMsg(
@@ -288,11 +325,11 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
             type="button"
             size="sm"
             variant="outline"
-            disabled={loading}
-            onClick={loadFullProfile}
+            disabled={loading || refreshing}
+            onClick={() => loadFullProfile(true, Boolean(data))}
             className="text-xs font-bold rounded-xl cursor-pointer bg-white"
           >
-            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading || refreshing ? "animate-spin" : ""}`} />
             Refresh Data
           </Button>
           {data && (
@@ -330,20 +367,34 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
       )}
 
       {loading && !data ? (
-        <Card className="p-16 border-slate-200 bg-white rounded-2xl shadow-xs flex flex-col items-center justify-center gap-3 text-slate-500">
-          <Loader2 className="w-8 h-8 animate-spin text-[#0F4C81]" />
-          <p className="text-sm font-bold text-slate-800">
-            Loading complete student profile...
-          </p>
-          <p className="text-xs text-slate-500">
-            Fetching official letters, certificates, sent emails, work reports, tasks history, and attendance sessions.
-          </p>
-        </Card>
+        <div className="space-y-6 animate-pulse">
+          <Card className="border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
+            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 p-6 flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-white/20 shrink-0" />
+              <div className="space-y-2.5 flex-1">
+                <div className="h-6 w-52 bg-white/25 rounded-lg" />
+                <div className="h-3.5 w-80 max-w-full bg-white/15 rounded-md" />
+              </div>
+            </div>
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100">
+              <div className="h-16 rounded-xl bg-slate-100" />
+              <div className="h-16 rounded-xl bg-slate-100" />
+              <div className="h-16 rounded-xl bg-slate-100" />
+            </div>
+            <div className="p-5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="h-20 rounded-xl bg-white border border-slate-200" />
+              ))}
+            </div>
+          </Card>
+          <div className="h-12 rounded-2xl bg-white border border-slate-200" />
+          <div className="h-44 rounded-2xl bg-white border border-slate-200" />
+        </div>
       ) : profile && stats ? (
         <>
-          {/* Hero Profile Card (Contains University, Program, Status & Full Details) */}
+          {/* Hero Profile Card */}
           <Card className="border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
-            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 text-white p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="bg-gradient-to-r from-[#0F4C81] via-[#123d66] to-slate-900 text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start sm:items-center gap-4 min-w-0">
                 <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-xl tracking-tight shrink-0">
                   {profile.name
@@ -376,16 +427,9 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                   </div>
                 </div>
               </div>
-
-              <div className="text-left lg:text-right text-xs text-blue-100 space-y-1 shrink-0">
-                <div className="font-semibold text-white">{profile.program}</div>
-                <div className="font-mono text-[11px] text-blue-200">
-                  Enrollment Ref: {profile.enrollmentId}
-                </div>
-              </div>
             </div>
 
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-b border-slate-100 text-xs">
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100 text-xs">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
                 <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
                   <Building2 className="w-3.5 h-3.5 text-[#0F4C81]" />
@@ -399,12 +443,6 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                   University
                 </span>
                 <p className="font-bold text-slate-900">{profile.university}</p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                <span className="text-[10px] font-bold uppercase text-slate-400">
-                  Enrolled Program
-                </span>
-                <p className="font-bold text-blue-900">{profile.program}</p>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
                 <span className="text-[10px] font-bold uppercase text-slate-400">
@@ -524,13 +562,13 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
           </Card>
 
           {/* Section Filter Tabs */}
-          <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 flex items-center gap-2 overflow-x-auto scrollbar-none shadow-2xs">
+          <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-1.5 shadow-2xs">
             {tabs.map((tab) => (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === tab.key
                     ? "bg-[#0F4C81] text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"

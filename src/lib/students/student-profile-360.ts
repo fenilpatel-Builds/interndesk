@@ -99,15 +99,93 @@ function isSupabaseAvailable(): boolean {
   return Boolean(url && !url.includes("dummy.supabase.co") && hasKey);
 }
 
+interface PrefetchedAttendanceRows {
+  auditRows: Array<Record<string, unknown>>;
+  wsRows: Array<Record<string, unknown>>;
+}
+
+function isUuidString(val: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+}
+
 /**
- * Fetches historical live-attendance audit snapshots and work_sessions from Supabase
- * for all equivalent email addresses belonging to the target student.
+ * Fetches historical live-attendance audit snapshots and work_sessions concurrently
+ * in a single parallel wave instead of sequential Supabase round trips.
  */
-async function fetchStudentAttendanceHistory(
+async function querySupabaseAttendanceRows(
   matchEmailSet: Set<string>,
-  studentId: string,
-  todayRecord: StudentLiveAttendance | null
-): Promise<StudentAttendanceSessionRecord[]> {
+  studentId: string
+): Promise<PrefetchedAttendanceRows> {
+  if (!isSupabaseAvailable() || (matchEmailSet.size === 0 && !isUuidString(studentId))) {
+    return { auditRows: [], wsRows: [] };
+  }
+
+  try {
+    const adminClient = createAdminClient();
+    const emailList = Array.from(matchEmailSet);
+    const hasUuid = isUuidString(studentId);
+
+    const [auditRes, spRes, directWsRes] = await Promise.allSettled([
+      emailList.length > 0
+        ? adminClient
+            .from("audit_logs")
+            .select("entity_id, new_status, metadata, created_at")
+            .eq("action", "LIVE_ATTENDANCE_STATUS")
+            .eq("entity_type", "LIVE_ATTENDANCE")
+            .in("entity_id", emailList)
+            .order("created_at", { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] }),
+      hasUuid
+        ? adminClient.from("student_profiles").select("id").eq("user_id", studentId).maybeSingle()
+        : Promise.resolve({ data: null }),
+      hasUuid
+        ? adminClient
+            .from("work_sessions")
+            .select("id, work_date, status, clock_in_at, clock_out_at, total_break_minutes, total_worked_minutes")
+            .eq("student_id", studentId)
+            .order("work_date", { ascending: false })
+            .limit(60)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const auditRows =
+      auditRes.status === "fulfilled" && Array.isArray(auditRes.value.data)
+        ? (auditRes.value.data as Array<Record<string, unknown>>)
+        : [];
+
+    const wsRows: Array<Record<string, unknown>> =
+      directWsRes.status === "fulfilled" && Array.isArray(directWsRes.value.data)
+        ? (directWsRes.value.data as Array<Record<string, unknown>>)
+        : [];
+
+    const spId =
+      spRes.status === "fulfilled" && spRes.value.data && typeof spRes.value.data.id === "string"
+        ? spRes.value.data.id
+        : null;
+
+    if (spId && spId !== studentId) {
+      const { data: extraWsRows } = await adminClient
+        .from("work_sessions")
+        .select("id, work_date, status, clock_in_at, clock_out_at, total_break_minutes, total_worked_minutes")
+        .eq("student_id", spId)
+        .order("work_date", { ascending: false })
+        .limit(60);
+      if (Array.isArray(extraWsRows)) {
+        wsRows.push(...(extraWsRows as Array<Record<string, unknown>>));
+      }
+    }
+
+    return { auditRows, wsRows };
+  } catch {
+    return { auditRows: [], wsRows: [] };
+  }
+}
+
+function mergeAttendanceSessions(
+  todayRecord: StudentLiveAttendance | null,
+  prefetched: PrefetchedAttendanceRows
+): StudentAttendanceSessionRecord[] {
   const byDate = new Map<string, StudentAttendanceSessionRecord>();
 
   if (todayRecord) {
@@ -128,87 +206,42 @@ async function fetchStudentAttendanceHistory(
     });
   }
 
-  if (!isSupabaseAvailable()) {
-    return Array.from(byDate.values()).sort((a, b) => b.workDate.localeCompare(a.workDate));
+  for (const row of prefetched.auditRows) {
+    const meta = (row.metadata || {}) as Record<string, unknown>;
+    const workDate =
+      String(meta.workDate || "").trim() ||
+      String(row.created_at || "").split("T")[0];
+    if (!workDate || byDate.has(workDate)) continue;
+
+    byDate.set(workDate, {
+      id: `audit_${workDate}`,
+      workDate,
+      status: String(row.new_status || meta.status || "NOT_CHECKED_IN"),
+      clockInTime: (meta.clockInTime as string | null) ?? null,
+      clockOutTime: (meta.clockOutTime as string | null) ?? null,
+      breakDurationMinutes: Number(meta.breakDurationMinutes) || 0,
+      workedMinutes: Number(meta.workedMinutes) || 0,
+      location: (meta.location as string | undefined) || undefined,
+      currentTask: (meta.currentTask as string | undefined) || undefined,
+      shiftHours: (meta.shiftHours as string | undefined) || undefined,
+      lastHeartbeat: (meta.lastHeartbeat as string | undefined) || String(row.created_at || ""),
+      source: "AUDIT_LOG",
+    });
   }
 
-  try {
-    const adminClient = createAdminClient();
-    const emailList = Array.from(matchEmailSet);
-
-    const { data: auditRows } = await adminClient
-      .from("audit_logs")
-      .select("entity_id, new_status, metadata, created_at")
-      .eq("action", "LIVE_ATTENDANCE_STATUS")
-      .eq("entity_type", "LIVE_ATTENDANCE")
-      .in("entity_id", emailList)
-      .order("created_at", { ascending: false })
-      .limit(120);
-
-    if (Array.isArray(auditRows)) {
-      for (const row of auditRows) {
-        const meta = (row.metadata || {}) as Record<string, unknown>;
-        const workDate =
-          String(meta.workDate || "").trim() ||
-          String(row.created_at || "").split("T")[0];
-        if (!workDate || byDate.has(workDate)) continue;
-
-        byDate.set(workDate, {
-          id: `audit_${workDate}`,
-          workDate,
-          status: String(row.new_status || meta.status || "NOT_CHECKED_IN"),
-          clockInTime: (meta.clockInTime as string | null) ?? null,
-          clockOutTime: (meta.clockOutTime as string | null) ?? null,
-          breakDurationMinutes: Number(meta.breakDurationMinutes) || 0,
-          workedMinutes: Number(meta.workedMinutes) || 0,
-          location: (meta.location as string | undefined) || undefined,
-          currentTask: (meta.currentTask as string | undefined) || undefined,
-          shiftHours: (meta.shiftHours as string | undefined) || undefined,
-          lastHeartbeat: (meta.lastHeartbeat as string | undefined) || String(row.created_at || ""),
-          source: "AUDIT_LOG",
-        });
-      }
-    }
-
-    // Also inspect work_sessions table if student UUID is persisted there
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      studentId
-    );
-    if (isUuid) {
-      const candidateStudentIds = new Set<string>([studentId]);
-      const { data: spRow } = await adminClient
-        .from("student_profiles")
-        .select("id")
-        .eq("user_id", studentId)
-        .maybeSingle();
-      if (spRow?.id) candidateStudentIds.add(spRow.id);
-
-      const { data: wsRows } = await adminClient
-        .from("work_sessions")
-        .select("id, work_date, status, clock_in_at, clock_out_at, total_break_minutes, total_worked_minutes")
-        .in("student_id", Array.from(candidateStudentIds))
-        .order("work_date", { ascending: false })
-        .limit(60);
-
-      if (Array.isArray(wsRows)) {
-        for (const ws of wsRows as Array<Record<string, unknown>>) {
-          const workDate = String(ws.work_date || "").split("T")[0];
-          if (!workDate || byDate.has(workDate)) continue;
-          byDate.set(workDate, {
-            id: String(ws.id || `ws_${workDate}`),
-            workDate,
-            status: String(ws.status || "COMPLETED"),
-            clockInTime: (ws.clock_in_at as string | null) ?? null,
-            clockOutTime: (ws.clock_out_at as string | null) ?? null,
-            breakDurationMinutes: Number(ws.total_break_minutes) || 0,
-            workedMinutes: Number(ws.total_worked_minutes) || 0,
-            source: "WORK_SESSION",
-          });
-        }
-      }
-    }
-  } catch {
-    // Non-blocking fallback
+  for (const ws of prefetched.wsRows) {
+    const workDate = String(ws.work_date || "").split("T")[0];
+    if (!workDate || byDate.has(workDate)) continue;
+    byDate.set(workDate, {
+      id: String(ws.id || `ws_${workDate}`),
+      workDate,
+      status: String(ws.status || "COMPLETED"),
+      clockInTime: (ws.clock_in_at as string | null) ?? null,
+      clockOutTime: (ws.clock_out_at as string | null) ?? null,
+      breakDurationMinutes: Number(ws.total_break_minutes) || 0,
+      workedMinutes: Number(ws.total_worked_minutes) || 0,
+      source: "WORK_SESSION",
+    });
   }
 
   return Array.from(byDate.values()).sort((a, b) => b.workDate.localeCompare(a.workDate));
@@ -222,12 +255,40 @@ export async function getStudentFullProfile(params: {
   email?: string;
   id?: string;
   name?: string;
+  forceRefresh?: boolean;
 }): Promise<StudentProfile360Data | null> {
   const cleanEmailParam = (params.email || "").toLowerCase().trim();
   const cleanIdParam = (params.id || "").trim();
+  const forceRefresh = Boolean(params.forceRefresh);
 
-  const roster = await getUnifiedStudentList();
+  if (!cleanEmailParam && !cleanIdParam) {
+    return null;
+  }
+
   const equivParamSet = cleanEmailParam ? expandEquivalentEmails(cleanEmailParam) : new Set<string>();
+
+  // Execute roster resolution, all 5 store syncs, and prefetched attendance history in a SINGLE parallel wave
+  const [
+    rosterRes,
+    ,
+    emailHistoryRes,
+    ,
+    ,
+    liveOverridesRes,
+    prefetchedAttendanceRes,
+  ] = await Promise.allSettled([
+    getUnifiedStudentList({ forceRefresh }),
+    syncDocumentsWithSupabase(forceRefresh),
+    syncEmailHistoryWithSupabase(forceRefresh),
+    syncDailyReportsWithSupabase(forceRefresh),
+    syncTasksWithSupabase(forceRefresh),
+    loadSupabaseLiveAttendanceOverrides(forceRefresh),
+    equivParamSet.size > 0
+      ? querySupabaseAttendanceRows(equivParamSet, cleanIdParam)
+      : Promise.resolve({ auditRows: [], wsRows: [] }),
+  ]);
+
+  const roster = rosterRes.status === "fulfilled" ? rosterRes.value : [];
 
   let matchedStudent = roster.find((s) => {
     const sEmail = s.email.toLowerCase().trim();
@@ -235,10 +296,6 @@ export async function getStudentFullProfile(params: {
     if (cleanEmailParam && (sEmail === cleanEmailParam || equivParamSet.has(sEmail))) return true;
     return false;
   });
-
-  if (!matchedStudent && !cleanEmailParam && !cleanIdParam) {
-    return null;
-  }
 
   if (!matchedStudent) {
     const fallbackName =
@@ -252,8 +309,6 @@ export async function getStudentFullProfile(params: {
       college: "Akash Technolabs Campus",
       university: "Gujarat Technological University",
       technology: "Engineering Track",
-      program: "Engineering Track Program",
-      enrollmentId: "N/A",
       complianceStatus: "VERIFIED",
       attendancePct: 0,
       tasksCompleted: "0/0",
@@ -278,21 +333,6 @@ export async function getStudentFullProfile(params: {
     if (targetNormName && normalizePersonName(recName) === targetNormName) return true;
     return false;
   };
-
-  // Sync authoritative stores concurrently
-  const [
-    ,
-    emailHistoryRes,
-    ,
-    ,
-    liveOverridesRes,
-  ] = await Promise.allSettled([
-    syncDocumentsWithSupabase(),
-    syncEmailHistoryWithSupabase(),
-    syncDailyReportsWithSupabase(),
-    syncTasksWithSupabase(),
-    loadSupabaseLiveAttendanceOverrides(),
-  ]);
 
   // 1. Official Letters & Certificates
   const documents = documentStore
@@ -360,11 +400,18 @@ export async function getStudentFullProfile(params: {
     }
   }
 
-  const sessions = await fetchStudentAttendanceHistory(
-    matchEmailSet,
-    matchedStudent.id,
-    todayRecord
-  );
+  const needsAttendanceFallback =
+    equivParamSet.size === 0 ||
+    Array.from(matchEmailSet).some((e) => !equivParamSet.has(e)) ||
+    (isUuidString(matchedStudent.id) && matchedStudent.id !== cleanIdParam);
+
+  const attendanceRows = needsAttendanceFallback
+    ? await querySupabaseAttendanceRows(matchEmailSet, matchedStudent.id)
+    : prefetchedAttendanceRes.status === "fulfilled"
+      ? prefetchedAttendanceRes.value
+      : { auditRows: [], wsRows: [] };
+
+  const sessions = mergeAttendanceSessions(todayRecord, attendanceRows);
   const activeLoggedSessions = sessions.filter(
     (s) => s.status !== "NOT_CHECKED_IN" || Boolean(s.clockInTime) || s.workedMinutes > 0
   );

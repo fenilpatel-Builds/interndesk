@@ -373,6 +373,7 @@ export class LiveAttendanceStore {
    * in serverless/Vercel environments where /tmp is NOT shared across Lambda instances.
    */
   private async syncToSupabase(email: string, data: Partial<StudentLiveAttendance>): Promise<void> {
+    attendanceOverridesLastAt = 0;
     try {
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
       if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return;
@@ -407,52 +408,79 @@ export class LiveAttendanceStore {
 
 export const liveAttendanceStore = new LiveAttendanceStore();
 
+let attendanceOverridesLastAt = 0;
+let attendanceOverridesCache: Record<string, Partial<StudentLiveAttendance>> = {};
+let attendanceOverridesInFlight: Promise<Record<string, Partial<StudentLiveAttendance>>> | null = null;
+const ATTENDANCE_OVERRIDES_TTL_MS = 10_000;
+
 /**
  * Async: Reads latest LIVE_ATTENDANCE_STATUS per email from Supabase audit_logs for today.
  * Used to override file-based data so admin dashboard and attendance pages reflect live
  * clock-in state even across different serverless Lambda instances on Vercel.
  */
-export async function loadSupabaseLiveAttendanceOverrides(): Promise<Record<string, Partial<StudentLiveAttendance>>> {
-  try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-    if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return {};
-
-    const supabase = createAdminClient();
-    const today = new Date().toISOString().split("T")[0];
-
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("entity_id, new_status, metadata, created_at")
-      .eq("action", "LIVE_ATTENDANCE_STATUS")
-      .eq("entity_type", "LIVE_ATTENDANCE")
-      .gte("created_at", `${today}T00:00:00.000Z`)
-      .order("created_at", { ascending: false });
-
-    if (error || !data || data.length === 0) return {};
-
-    // Build map: email → latest record (data is DESC by created_at so first match per email = latest)
-    const map: Record<string, Partial<StudentLiveAttendance>> = {};
-    for (const row of data) {
-      const email = (row.entity_id || "").toLowerCase().trim();
-      if (!email || map[email]) continue; // skip: already have the latest entry for this email
-      const meta = (row.metadata || {}) as Record<string, unknown>;
-      map[email] = {
-        status: ((row.new_status || meta.status || "NOT_CHECKED_IN") as StudentLiveAttendance["status"]),
-        clockInTime: (meta.clockInTime as string | null) ?? null,
-        clockOutTime: (meta.clockOutTime as string | null) ?? null,
-        currentBreak: (meta.currentBreak as string | null) ?? null,
-        breakDurationMinutes: (meta.breakDurationMinutes as number) || 0,
-        workedMinutes: (meta.workedMinutes as number) || 0,
-        location: (meta.location as string | undefined) || undefined,
-        currentTask: (meta.currentTask as string | undefined) || undefined,
-        shiftHours: (meta.shiftHours as string | undefined) || undefined,
-        workDate: (meta.workDate as string | undefined) || today,
-        lastHeartbeat: (meta.lastHeartbeat as string) || (row.created_at as string) || new Date().toISOString(),
-      };
-    }
-    return map;
-  } catch {
-    return {};
+export async function loadSupabaseLiveAttendanceOverrides(
+  forceRefresh: boolean = false
+): Promise<Record<string, Partial<StudentLiveAttendance>>> {
+  if (isTestEnv) return {};
+  if (!forceRefresh && Date.now() - attendanceOverridesLastAt < ATTENDANCE_OVERRIDES_TTL_MS) {
+    return attendanceOverridesCache;
   }
+  if (!forceRefresh && attendanceOverridesInFlight) {
+    return attendanceOverridesInFlight;
+  }
+
+  const run = async (): Promise<Record<string, Partial<StudentLiveAttendance>>> => {
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+      if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return {};
+
+      const supabase = createAdminClient();
+      const today = new Date().toISOString().split("T")[0];
+
+      const { data, error } = await supabase
+        .from("audit_logs")
+        .select("entity_id, new_status, metadata, created_at")
+        .eq("action", "LIVE_ATTENDANCE_STATUS")
+        .eq("entity_type", "LIVE_ATTENDANCE")
+        .gte("created_at", `${today}T00:00:00.000Z`)
+        .order("created_at", { ascending: false });
+
+      attendanceOverridesLastAt = Date.now();
+      if (error || !data || data.length === 0) {
+        attendanceOverridesCache = {};
+        return {};
+      }
+
+      // Build map: email → latest record (data is DESC by created_at so first match per email = latest)
+      const map: Record<string, Partial<StudentLiveAttendance>> = {};
+      for (const row of data) {
+        const email = (row.entity_id || "").toLowerCase().trim();
+        if (!email || map[email]) continue; // skip: already have the latest entry for this email
+        const meta = (row.metadata || {}) as Record<string, unknown>;
+        map[email] = {
+          status: ((row.new_status || meta.status || "NOT_CHECKED_IN") as StudentLiveAttendance["status"]),
+          clockInTime: (meta.clockInTime as string | null) ?? null,
+          clockOutTime: (meta.clockOutTime as string | null) ?? null,
+          currentBreak: (meta.currentBreak as string | null) ?? null,
+          breakDurationMinutes: (meta.breakDurationMinutes as number) || 0,
+          workedMinutes: (meta.workedMinutes as number) || 0,
+          location: (meta.location as string | undefined) || undefined,
+          currentTask: (meta.currentTask as string | undefined) || undefined,
+          shiftHours: (meta.shiftHours as string | undefined) || undefined,
+          workDate: (meta.workDate as string | undefined) || today,
+          lastHeartbeat: (meta.lastHeartbeat as string) || (row.created_at as string) || new Date().toISOString(),
+        };
+      }
+      attendanceOverridesCache = map;
+      return map;
+    } catch {
+      return attendanceOverridesCache;
+    }
+  };
+
+  attendanceOverridesInFlight = run().finally(() => {
+    attendanceOverridesInFlight = null;
+  });
+  return attendanceOverridesInFlight;
 }
 

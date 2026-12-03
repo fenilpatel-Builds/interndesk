@@ -187,7 +187,12 @@ class DailyReportStore {
 
 export const dailyReportStore = new DailyReportStore();
 
+let reportSyncLastAt = 0;
+let reportSyncInFlight: Promise<void> | null = null;
+const REPORT_SYNC_TTL_MS = 10_000;
+
 export async function syncDailyReportToSupabase(report: DailyWorkReport): Promise<void> {
+  reportSyncLastAt = 0;
   if (isTestEnv) return;
   try {
     const adminClient = createAdminClient();
@@ -204,39 +209,56 @@ export async function syncDailyReportToSupabase(report: DailyWorkReport): Promis
   }
 }
 
-export async function syncDailyReportsWithSupabase(): Promise<void> {
+export async function syncDailyReportsWithSupabase(
+  forceRefresh: boolean = false
+): Promise<void> {
   if (isTestEnv) return;
-  try {
-    const adminClient = createAdminClient();
-    const { data, error } = await adminClient
-      .from("audit_logs")
-      .select("entity_id, metadata, created_at")
-      .eq("entity_type", "DAILY_WORK_REPORT")
-      .order("created_at", { ascending: true })
-      .limit(1000);
+  if (!forceRefresh && Date.now() - reportSyncLastAt < REPORT_SYNC_TTL_MS) {
+    return;
+  }
+  if (!forceRefresh && reportSyncInFlight) {
+    return reportSyncInFlight;
+  }
 
-    if (!error && Array.isArray(data) && data.length > 0) {
-      const local = loadFromDisk();
-      const map = new Map<string, DailyWorkReport>();
-      for (const r of local) {
-        map.set(r.id, r);
-      }
+  const run = async (): Promise<void> => {
+    try {
+      const adminClient = createAdminClient();
+      const { data, error } = await adminClient
+        .from("audit_logs")
+        .select("entity_id, metadata, created_at")
+        .eq("entity_type", "DAILY_WORK_REPORT")
+        .order("created_at", { ascending: true })
+        .limit(1000);
 
-      for (const row of data) {
-        const remote = row.metadata?.report as DailyWorkReport | undefined;
-        if (remote && remote.id) {
-          const cur = map.get(remote.id);
-          const remoteTs = Date.parse(remote.updatedAt || row.created_at || "0") || 0;
-          const localTs = cur ? Date.parse(cur.updatedAt || "0") || 0 : -1;
-          if (!cur || remoteTs >= localTs) {
-            map.set(remote.id, remote);
+      reportSyncLastAt = Date.now();
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const local = loadFromDisk();
+        const map = new Map<string, DailyWorkReport>();
+        for (const r of local) {
+          map.set(r.id, r);
+        }
+
+        for (const row of data) {
+          const remote = row.metadata?.report as DailyWorkReport | undefined;
+          if (remote && remote.id) {
+            const cur = map.get(remote.id);
+            const remoteTs = Date.parse(remote.updatedAt || row.created_at || "0") || 0;
+            const localTs = cur ? Date.parse(cur.updatedAt || "0") || 0 : -1;
+            if (!cur || remoteTs >= localTs) {
+              map.set(remote.id, remote);
+            }
           }
         }
-      }
 
-      saveToDisk(Array.from(map.values()));
+        saveToDisk(Array.from(map.values()));
+      }
+    } catch {
+      // Non-blocking fallback
     }
-  } catch {
-    // Non-blocking fallback
-  }
+  };
+
+  reportSyncInFlight = run().finally(() => {
+    reportSyncInFlight = null;
+  });
+  return reportSyncInFlight;
 }

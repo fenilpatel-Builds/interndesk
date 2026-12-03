@@ -29,8 +29,6 @@ interface StudentRecord {
   college: string;
   university: string;
   technology: string;
-  program: string;
-  enrollmentId: string;
   complianceStatus: "VERIFIED" | "PENDING";
   attendancePct: number;
   tasksCompleted: string;
@@ -38,33 +36,61 @@ interface StudentRecord {
   joinedDate: string;
 }
 
+const STUDENTS_CACHE_KEY = "interndesk_students_directory_v1";
+
 export default function AdminStudentsPage() {
   const router = useRouter();
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<StudentRecord | null>(null);
   const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadStudents = async () => {
-    setLoading(true);
+  const loadStudents = async (forceRefresh = false, hasCached = false) => {
+    if (forceRefresh || hasCached) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      const url = forceRefresh ? "/api/admin/students?refresh=1" : "/api/admin/students";
+      const res = await fetch(url, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.students)) {
           setStudents(data.students);
+          try {
+            sessionStorage.setItem(STUDENTS_CACHE_KEY, JSON.stringify(data.students));
+          } catch {
+            // Ignore quota errors
+          }
         }
       }
     } catch (err) {
       console.error("Failed to fetch students:", err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadStudents();
+    let hydrated = false;
+    try {
+      const cached = sessionStorage.getItem(STUDENTS_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as StudentRecord[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setStudents(parsed);
+          setLoading(false);
+          hydrated = true;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+    loadStudents(false, hydrated);
   }, []);
 
   const [search, setSearch] = useState("");
@@ -72,13 +98,17 @@ export default function AdminStudentsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  const openStudentFullPage = (s: StudentRecord) => {
+  const buildStudentProfileHref = (s: StudentRecord) => {
     const qs = new URLSearchParams({
       email: s.email,
       id: s.id,
       name: s.name,
     });
-    router.push(`/admin/students/profile?${qs.toString()}`);
+    return `/admin/students/profile?${qs.toString()}`;
+  };
+
+  const openStudentFullPage = (s: StudentRecord) => {
+    router.push(buildStudentProfileHref(s));
   };
 
   const handleDeleteStudent = async (student: StudentRecord) => {
@@ -92,7 +122,15 @@ export default function AdminStudentsPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setActionNotice(`Student "${student.name}" permanently deleted from database.`);
-        setStudents((prev) => prev.filter((s) => s.id !== student.id && s.email !== student.email));
+        setStudents((prev) => {
+          const next = prev.filter((s) => s.id !== student.id && s.email !== student.email);
+          try {
+            sessionStorage.setItem(STUDENTS_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
         setSelectedIds((prev) => prev.filter((id) => id !== student.id));
       } else {
         setActionNotice(data.error || "Failed to delete student from database.");
@@ -120,7 +158,15 @@ export default function AdminStudentsPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setActionNotice(`Successfully deleted ${selectedIds.length} student account(s) from database.`);
-        setStudents((prev) => prev.filter((s) => !selectedIds.includes(s.id)));
+        setStudents((prev) => {
+          const next = prev.filter((s) => !selectedIds.includes(s.id));
+          try {
+            sessionStorage.setItem(STUDENTS_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
         setSelectedIds([]);
       } else {
         setActionNotice(data.error || "Failed to delete selected students.");
@@ -265,11 +311,11 @@ export default function AdminStudentsPage() {
             <Button
               size="sm"
               variant="outline"
-              disabled={loading}
+              disabled={loading || refreshing}
               className="text-xs font-semibold gap-1.5 cursor-pointer"
-              onClick={loadStudents}
+              onClick={() => loadStudents(true, students.length > 0)}
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${loading || refreshing ? "animate-spin" : ""}`} />
               <span>Refresh</span>
             </Button>
             <Button
@@ -463,6 +509,7 @@ export default function AdminStudentsPage() {
                     return (
                       <tr
                         key={s.id}
+                        onMouseEnter={() => router.prefetch(buildStudentProfileHref(s))}
                         onClick={() => openStudentFullPage(s)}
                         className={`hover:bg-blue-50/40 transition-colors cursor-pointer ${
                           isChecked ? "bg-blue-50/30" : ""

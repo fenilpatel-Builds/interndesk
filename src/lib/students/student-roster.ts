@@ -12,8 +12,6 @@ export interface UnifiedStudent {
   college: string;
   university: string;
   technology: string;
-  program: string;
-  enrollmentId: string;
   complianceStatus: "VERIFIED";
   attendancePct: number;
   tasksCompleted: string;
@@ -31,7 +29,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: string;
     university: string;
     technology: string;
-    enrollmentId: string;
     phone: string;
     joinedDate: string;
   }
@@ -41,7 +38,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Akash Technolabs Campus",
     university: "Gujarat Technological University",
     technology: "AI/ML Systems",
-    enrollmentId: "ENR-AKT-084565",
     phone: "+91 99786 21654",
     joinedDate: "2026-10-01",
   },
@@ -50,7 +46,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Ahmedabad Institute of Technology",
     university: "Gujarat Technological University",
     technology: "AI/ML Systems",
-    enrollmentId: "ENR-AKT-353970",
     phone: "+91 98251 40871",
     joinedDate: "2026-10-01",
   },
@@ -59,7 +54,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "L.D. College of Engineering",
     university: "Gujarat Technological University",
     technology: "Full Stack Web Development",
-    enrollmentId: "ENR-AKT-269111",
     phone: "+91 97230 19854",
     joinedDate: "2026-10-01",
   },
@@ -68,7 +62,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Nirma Institute of Technology",
     university: "Gujarat Technological University",
     technology: "Cloud Computing & DevOps",
-    enrollmentId: "ENR-AKT-980589",
     phone: "+91 98980 43210",
     joinedDate: "2026-10-01",
   },
@@ -77,7 +70,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Akash Technolabs Campus",
     university: "Gujarat Technological University",
     technology: "AI/ML Engineering",
-    enrollmentId: "ENR-AKT-638872",
     phone: "+91 94280 65123",
     joinedDate: "2026-10-01",
   },
@@ -86,7 +78,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Gujarat Technological University",
     university: "Gujarat Technological University",
     technology: "Full Stack Web Development",
-    enrollmentId: "ENR-AKT-406140",
     phone: "+91 91060 78234",
     joinedDate: "2026-10-01",
   },
@@ -95,7 +86,6 @@ export const KNOWN_STUDENT_PROFILES: Record<
     college: "Ahmedabad Institute of Technology",
     university: "Gujarat Technological University",
     technology: "Python & AI Engineering",
-    enrollmentId: "ENR-AKT-109609",
     phone: "+91 93770 12345",
     joinedDate: "2026-10-01",
   },
@@ -110,11 +100,54 @@ const EXCLUDED_STUDENT_EMAILS = new Set([
   "fenil.patel@akashtechnolabs.com", // alias email - real account is huntarmy001@gmail.com
 ]);
 
+const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+const ROSTER_CACHE_TTL_MS = 15_000;
+let rosterCache: { students: UnifiedStudent[]; timestamp: number } | null = null;
+let inFlightRosterPromise: Promise<UnifiedStudent[]> | null = null;
+
+export function invalidateRosterCache(): void {
+  rosterCache = null;
+}
+
 /**
  * Single Unified Service for resolving all registered students from local store & Supabase DB.
  * Excludes administrators and permanently filters out Priya Sharma.
  */
-export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
+export async function getUnifiedStudentList(options?: {
+  forceRefresh?: boolean;
+}): Promise<UnifiedStudent[]> {
+  if (
+    !isTestEnv &&
+    !options?.forceRefresh &&
+    rosterCache &&
+    Date.now() - rosterCache.timestamp < ROSTER_CACHE_TTL_MS
+  ) {
+    return rosterCache.students;
+  }
+
+  if (!isTestEnv && !options?.forceRefresh && inFlightRosterPromise) {
+    return inFlightRosterPromise;
+  }
+
+  const promise = computeUnifiedStudentList();
+  if (!isTestEnv) {
+    inFlightRosterPromise = promise;
+  }
+
+  try {
+    const result = await promise;
+    if (!isTestEnv) {
+      rosterCache = { students: result, timestamp: Date.now() };
+    }
+    return result;
+  } finally {
+    if (inFlightRosterPromise === promise) {
+      inFlightRosterPromise = null;
+    }
+  }
+}
+
+async function computeUnifiedStudentList(): Promise<UnifiedStudent[]> {
   const mergedMap = new Map<
     string,
     {
@@ -131,6 +164,7 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
 
   // 1. Load local student accounts
   const allAccounts = credentialsStore.getAll();
+  const existingEmailSet = new Set(allAccounts.map((a) => a.email.toLowerCase().trim()));
   const localStudentAccounts = allAccounts.filter((a) => {
     const email = a.email.toLowerCase().trim();
     if (isUserAdmin(email) || a.role !== "STUDENT") return false;
@@ -149,11 +183,16 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
     });
   }
 
-  // 2. Fetch live users from Supabase Auth & DB
+  // 2. Fetch live users from Supabase Auth & DB concurrently
   try {
     const adminClient = createAdminClient();
-    if (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY) {
-      const { data: authData } = await adminClient.auth.admin.listUsers();
+    if (!isTestEnv && (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY)) {
+      const [authRes, profilesRes] = await Promise.allSettled([
+        adminClient.auth.admin.listUsers(),
+        adminClient.from("profiles").select("id, email, full_name, role, created_at"),
+      ]);
+
+      const authData = authRes.status === "fulfilled" ? authRes.value.data : null;
       if (authData?.users && Array.isArray(authData.users)) {
         for (const u of authData.users) {
           const email = (u.email || "").toLowerCase().trim();
@@ -185,7 +224,8 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
           });
 
           // Ensure profile exists locally without overwriting existing passwords
-          if (!credentialsStore.findByEmail(email)) {
+          if (!existingEmailSet.has(email)) {
+            existingEmailSet.add(email);
             try {
               credentialsStore.ensureProfile({
                 email: u.email!,
@@ -202,33 +242,28 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
         }
       }
 
-      // Also check profiles table
-      try {
-        const { data: profiles } = await adminClient.from("profiles").select("*");
-        if (profiles && Array.isArray(profiles)) {
-          for (const p of profiles) {
-            const email = (p.email || "").toLowerCase().trim();
-            if (!email || isUserAdmin(email)) continue;
-            if (email.includes("priya") || (p.full_name || "").toLowerCase().includes("priya")) continue;
-            if (p.role === "ADMIN" || p.role === "SUPER_ADMIN" || p.role === "ORG_ADMIN") continue;
-            if (EXCLUDED_STUDENT_EMAILS.has(email)) continue;
+      const profiles = profilesRes.status === "fulfilled" ? profilesRes.value.data : null;
+      if (profiles && Array.isArray(profiles)) {
+        for (const p of profiles) {
+          const email = (p.email || "").toLowerCase().trim();
+          if (!email || isUserAdmin(email)) continue;
+          if (email.includes("priya") || (p.full_name || "").toLowerCase().includes("priya")) continue;
+          if (p.role === "ADMIN" || p.role === "SUPER_ADMIN" || p.role === "ORG_ADMIN") continue;
+          if (EXCLUDED_STUDENT_EMAILS.has(email)) continue;
 
-            if (mergedMap.has(email)) {
-              const item = mergedMap.get(email)!;
-              if (p.full_name) item.name = p.full_name;
-            } else {
-              const known = KNOWN_STUDENT_PROFILES[email];
-              mergedMap.set(email, {
-                id: p.id || `usr-${Date.now()}`,
-                name: known?.name || p.full_name || email.split("@")[0],
-                email: p.email,
-                createdAt: p.created_at,
-              });
-            }
+          if (mergedMap.has(email)) {
+            const item = mergedMap.get(email)!;
+            if (p.full_name) item.name = p.full_name;
+          } else {
+            const known = KNOWN_STUDENT_PROFILES[email];
+            mergedMap.set(email, {
+              id: p.id || `usr-${Date.now()}`,
+              name: known?.name || p.full_name || email.split("@")[0],
+              email: p.email,
+              createdAt: p.created_at,
+            });
           }
         }
-      } catch {
-        // Non-blocking
       }
     }
   } catch (err) {
@@ -256,7 +291,7 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
 
   const studentAccountsList = Array.from(mergedMap.values());
 
-  return studentAccountsList.map((account, index) => {
+  return studentAccountsList.map((account) => {
     const email = account.email.toLowerCase().trim();
     const known = KNOWN_STUDENT_PROFILES[email];
 
@@ -289,7 +324,6 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
     const technology = known?.technology || account.technology || "AI/ML Systems";
     const college = known?.college || account.college || "Akash Technolabs Campus";
     const university = known?.university || account.university || "Gujarat Technological University";
-    const enrollmentId = known?.enrollmentId || `ENR-AKT-${account.id.replace(/[^0-9]/g, "").slice(-6) || (100000 + index).toString()}`;
     const phone = known?.phone || account.phone || "+91 99786 21654";
 
     return {
@@ -300,8 +334,6 @@ export async function getUnifiedStudentList(): Promise<UnifiedStudent[]> {
       college,
       university,
       technology,
-      program: `${technology} Practicum Cohort`,
-      enrollmentId,
       complianceStatus: "VERIFIED" as const,
       attendancePct,
       tasksCompleted,

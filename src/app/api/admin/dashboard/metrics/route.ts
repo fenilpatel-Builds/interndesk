@@ -6,7 +6,10 @@ import { getUnifiedStudentList } from "@/lib/students/student-roster";
 
 export async function GET() {
   try {
-    const students = await getUnifiedStudentList();
+    const [students, supabaseOverrides] = await Promise.all([
+      getUnifiedStudentList(),
+      loadSupabaseLiveAttendanceOverrides(),
+    ]);
     const totalStudents = students.length;
 
     const allSubmissions = activityStore.getSubmissions();
@@ -16,9 +19,6 @@ export async function GET() {
 
     // Fetch file-based live attendance sessions
     const liveSessions = liveAttendanceStore.getAll();
-
-    // Fetch Supabase overrides: latest status written by any Lambda instance today
-    const supabaseOverrides = await loadSupabaseLiveAttendanceOverrides();
 
     // Merge: Supabase wins on any overlapping email
     const enrichedSessions = liveSessions.map((item) => {

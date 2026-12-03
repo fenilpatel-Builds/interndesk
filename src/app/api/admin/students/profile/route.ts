@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
     const email = searchParams.get("email") || "";
     const id = searchParams.get("id") || "";
     const name = searchParams.get("name") || "";
+    const forceRefresh = searchParams.get("refresh") === "1";
 
     if (!email && !id) {
       return NextResponse.json(
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const profileData = await getStudentFullProfile({ email, id, name });
+    const profileData = await getStudentFullProfile({ email, id, name, forceRefresh });
     if (!profileData) {
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
     }

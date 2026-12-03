@@ -115,7 +115,12 @@ class EmailDeliveryStore {
 
 export const emailDeliveryStore = new EmailDeliveryStore();
 
+let emailSyncLastAt = 0;
+let emailSyncInFlight: Promise<EmailDeliveryRecord[]> | null = null;
+const EMAIL_SYNC_TTL_MS = 10_000;
+
 export async function syncEmailRecordToSupabase(record: EmailDeliveryRecord): Promise<void> {
+  emailSyncLastAt = 0;
   if (isTestEnv) return;
   try {
     const adminClient = createAdminClient();
@@ -132,37 +137,54 @@ export async function syncEmailRecordToSupabase(record: EmailDeliveryRecord): Pr
   }
 }
 
-export async function syncEmailHistoryWithSupabase(): Promise<EmailDeliveryRecord[]> {
+export async function syncEmailHistoryWithSupabase(
+  forceRefresh: boolean = false
+): Promise<EmailDeliveryRecord[]> {
   const local = emailDeliveryStore.getAll();
   if (isTestEnv) return local;
-  try {
-    const adminClient = createAdminClient();
-    const { data, error } = await adminClient
-      .from("audit_logs")
-      .select("entity_id, metadata, created_at")
-      .eq("entity_type", "EMAIL_DISPATCH")
-      .order("created_at", { ascending: false })
-      .limit(300);
-
-    if (!error && Array.isArray(data) && data.length > 0) {
-      const mergedMap = new Map<string, EmailDeliveryRecord>();
-      for (const r of local) {
-        mergedMap.set(r.id, r);
-      }
-      for (const row of data) {
-        const rec = row.metadata?.record as EmailDeliveryRecord | undefined;
-        if (rec && rec.id && !mergedMap.has(rec.id)) {
-          mergedMap.set(rec.id, rec);
-        }
-      }
-      const merged = Array.from(mergedMap.values())
-        .sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())
-        .slice(0, 500);
-      saveToDisk(merged);
-      return merged;
-    }
-  } catch {
-    // Non-blocking fallback
+  if (!forceRefresh && Date.now() - emailSyncLastAt < EMAIL_SYNC_TTL_MS) {
+    return local;
   }
-  return local;
+  if (!forceRefresh && emailSyncInFlight) {
+    return emailSyncInFlight;
+  }
+
+  const run = async (): Promise<EmailDeliveryRecord[]> => {
+    try {
+      const adminClient = createAdminClient();
+      const { data, error } = await adminClient
+        .from("audit_logs")
+        .select("entity_id, metadata, created_at")
+        .eq("entity_type", "EMAIL_DISPATCH")
+        .order("created_at", { ascending: false })
+        .limit(300);
+
+      emailSyncLastAt = Date.now();
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const mergedMap = new Map<string, EmailDeliveryRecord>();
+        for (const r of local) {
+          mergedMap.set(r.id, r);
+        }
+        for (const row of data) {
+          const rec = row.metadata?.record as EmailDeliveryRecord | undefined;
+          if (rec && rec.id && !mergedMap.has(rec.id)) {
+            mergedMap.set(rec.id, rec);
+          }
+        }
+        const merged = Array.from(mergedMap.values())
+          .sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())
+          .slice(0, 500);
+        saveToDisk(merged);
+        return merged;
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+    return local;
+  };
+
+  emailSyncInFlight = run().finally(() => {
+    emailSyncInFlight = null;
+  });
+  return emailSyncInFlight;
 }

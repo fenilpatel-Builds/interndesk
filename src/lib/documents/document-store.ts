@@ -1250,6 +1250,10 @@ export function redactUnapprovedDocumentForStudent(doc: OfficialOfferLetter): Of
   };
 }
 
+let docSyncLastAt = 0;
+let docSyncInFlight: Promise<OfficialOfferLetter[]> | null = null;
+const DOC_SYNC_TTL_MS = 10_000;
+
 /**
  * Syncs a single document mutation (UPSERT / DELETE) to Supabase audit_logs
  * so document requests & approvals survive across serverless Vercel Lambda instances.
@@ -1258,6 +1262,7 @@ export async function syncDocMutationToSupabase(
   op: "UPSERT" | "DELETE",
   docOrId: OfficialOfferLetter | string
 ): Promise<void> {
+  docSyncLastAt = 0;
   if (isTestEnv) return;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -1281,44 +1286,61 @@ export async function syncDocMutationToSupabase(
  * Replays Supabase ISSUED_DOCUMENT events onto the local/tmp document store
  * so all serverless Lambda instances share an authoritative view of student requests & admin approvals.
  */
-export async function syncDocumentsWithSupabase(): Promise<OfficialOfferLetter[]> {
+export async function syncDocumentsWithSupabase(
+  forceRefresh: boolean = false
+): Promise<OfficialOfferLetter[]> {
   const current = loadFromDisk();
   if (isTestEnv) return current;
-  try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-    if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return current;
-
-    const supabase = createAdminClient();
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("action, entity_id, metadata, created_at")
-      .eq("entity_type", "ISSUED_DOCUMENT")
-      .order("created_at", { ascending: true });
-
-    if (error || !data || data.length === 0) return current;
-
-    const docMap = new Map<string, OfficialOfferLetter>();
-    for (const d of current) {
-      docMap.set(d.id, d);
-    }
-
-    for (const row of data) {
-      const entityId = row.entity_id;
-      const meta = (row.metadata || {}) as { doc?: OfficialOfferLetter };
-      if (row.action === "DOCUMENT_DELETE") {
-        docMap.delete(entityId);
-      } else if (row.action === "DOCUMENT_UPSERT" && meta.doc) {
-        docMap.set(meta.doc.id, meta.doc);
-      }
-    }
-
-    const merged = Array.from(docMap.values()).sort((a, b) =>
-      (b.created_at || "").localeCompare(a.created_at || "")
-    );
-    saveToDisk(merged);
-    return merged;
-  } catch {
+  if (!forceRefresh && Date.now() - docSyncLastAt < DOC_SYNC_TTL_MS) {
     return current;
   }
+  if (!forceRefresh && docSyncInFlight) {
+    return docSyncInFlight;
+  }
+
+  const run = async (): Promise<OfficialOfferLetter[]> => {
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+      if (!supabaseUrl || supabaseUrl.includes("dummy.supabase.co")) return current;
+
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("audit_logs")
+        .select("action, entity_id, metadata, created_at")
+        .eq("entity_type", "ISSUED_DOCUMENT")
+        .order("created_at", { ascending: true });
+
+      docSyncLastAt = Date.now();
+      if (error || !data || data.length === 0) return current;
+
+      const docMap = new Map<string, OfficialOfferLetter>();
+      for (const d of current) {
+        docMap.set(d.id, d);
+      }
+
+      for (const row of data) {
+        const entityId = row.entity_id;
+        const meta = (row.metadata || {}) as { doc?: OfficialOfferLetter };
+        if (row.action === "DOCUMENT_DELETE") {
+          docMap.delete(entityId);
+        } else if (row.action === "DOCUMENT_UPSERT" && meta.doc) {
+          docMap.set(meta.doc.id, meta.doc);
+        }
+      }
+
+      const merged = Array.from(docMap.values()).sort((a, b) =>
+        (b.created_at || "").localeCompare(a.created_at || "")
+      );
+      saveToDisk(merged);
+      return merged;
+    } catch {
+      return current;
+    }
+  };
+
+  docSyncInFlight = run().finally(() => {
+    docSyncInFlight = null;
+  });
+  return docSyncInFlight;
 }
 

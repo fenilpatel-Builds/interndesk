@@ -545,6 +545,10 @@ function isSupabaseConfigured(): boolean {
   return Boolean(supabaseUrl && !supabaseUrl.includes("dummy.supabase.co") && hasKey);
 }
 
+let taskSyncLastAt = 0;
+let taskSyncInFlight: Promise<TaskItem[]> | null = null;
+const TASK_SYNC_TTL_MS = 10_000;
+
 /**
  * Persists a single task mutation (UPSERT / DELETE) to Supabase audit_logs
  * so admin assignments and student deliverables/notes survive across Vercel Lambdas.
@@ -553,6 +557,7 @@ export async function syncTaskMutationToSupabase(
   op: "UPSERT" | "DELETE",
   taskOrId: TaskItem | string
 ): Promise<void> {
+  taskSyncLastAt = 0;
   if (!isSupabaseConfigured()) return;
   try {
     const supabase = createAdminClient();
@@ -577,39 +582,56 @@ export async function syncTaskMutationToSupabase(
  * Replays Supabase PROJECT_TASK events onto the local/tmp task store so Admin and Students
  * always see the latest tasks, notes, credentials/links, and chronological history.
  */
-export async function syncTasksWithSupabase(): Promise<TaskItem[]> {
+export async function syncTasksWithSupabase(
+  forceRefresh: boolean = false
+): Promise<TaskItem[]> {
   const current = loadTasks();
   if (!isSupabaseConfigured()) return current;
-  try {
-    const supabase = createAdminClient();
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("action, entity_id, metadata, created_at")
-      .eq("entity_type", "PROJECT_TASK")
-      .order("created_at", { ascending: true });
-
-    if (error || !data || data.length === 0) return current;
-
-    const taskMap = new Map<string, TaskItem>();
-    for (const t of current) {
-      taskMap.set(t.id, t);
-    }
-
-    for (const row of data) {
-      const meta = (row.metadata || {}) as { task?: TaskItem };
-      if (row.action === "TASK_DELETE") {
-        taskMap.delete(row.entity_id);
-      } else if (row.action === "TASK_UPSERT" && meta.task) {
-        taskMap.set(meta.task.id, meta.task);
-      }
-    }
-
-    const merged = Array.from(taskMap.values()).sort((a, b) =>
-      (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "")
-    );
-    saveTasks(merged);
-    return merged;
-  } catch {
+  if (!forceRefresh && Date.now() - taskSyncLastAt < TASK_SYNC_TTL_MS) {
     return current;
   }
+  if (!forceRefresh && taskSyncInFlight) {
+    return taskSyncInFlight;
+  }
+
+  const run = async (): Promise<TaskItem[]> => {
+    try {
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("audit_logs")
+        .select("action, entity_id, metadata, created_at")
+        .eq("entity_type", "PROJECT_TASK")
+        .order("created_at", { ascending: true });
+
+      taskSyncLastAt = Date.now();
+      if (error || !data || data.length === 0) return current;
+
+      const taskMap = new Map<string, TaskItem>();
+      for (const t of current) {
+        taskMap.set(t.id, t);
+      }
+
+      for (const row of data) {
+        const meta = (row.metadata || {}) as { task?: TaskItem };
+        if (row.action === "TASK_DELETE") {
+          taskMap.delete(row.entity_id);
+        } else if (row.action === "TASK_UPSERT" && meta.task) {
+          taskMap.set(meta.task.id, meta.task);
+        }
+      }
+
+      const merged = Array.from(taskMap.values()).sort((a, b) =>
+        (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "")
+      );
+      saveTasks(merged);
+      return merged;
+    } catch {
+      return current;
+    }
+  };
+
+  taskSyncInFlight = run().finally(() => {
+    taskSyncInFlight = null;
+  });
+  return taskSyncInFlight;
 }
