@@ -40,9 +40,8 @@ export function AdminSidebar() {
       ],
     },
     {
-      title: "ACTIVITIES & WORK",
+      title: "WORK & TASKS",
       items: [
-        { label: "Activities & Review", href: "/admin/activities", icon: CheckSquare },
         { label: "Daily Work Reports", href: "/admin/daily-reports", icon: FileSpreadsheet },
         { label: "Work Sessions", href: "/admin/attendance", icon: Clock },
         { label: "Project Tasks", href: "/admin/tasks", icon: CheckSquare },

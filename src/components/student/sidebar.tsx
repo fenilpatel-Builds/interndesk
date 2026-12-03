@@ -5,9 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
-  Layers,
-  FileCheck,
-  TrendingUp,
   Clock,
   CheckSquare,
   FileSpreadsheet,
@@ -16,11 +13,8 @@ import {
   Calendar,
   GraduationCap,
   FileText,
-  PieChart,
   Bell,
   Settings,
-  Shield,
-  LifeBuoy,
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -47,9 +41,6 @@ export function StudentSidebar() {
       title: "CORE ACTIVITIES",
       items: [
         { label: "Dashboard", href: "/student/dashboard", icon: LayoutDashboard },
-        { label: "Activities & Tasks", href: "/student/activities", icon: Layers },
-        { label: "Submissions", href: "/student/submissions", icon: FileCheck },
-        { label: "My Progress", href: "/student/progress", icon: TrendingUp },
         { label: "Attendance & Clock", href: "/student/attendance", icon: Clock },
         { label: "Project Tasks", href: "/student/tasks", icon: CheckSquare },
         { label: "Daily Work Reports", href: "/student/daily-reports", icon: FileSpreadsheet },
@@ -65,19 +56,16 @@ export function StudentSidebar() {
       ],
     },
     {
-      title: "REPORTS & DOCUMENTS",
+      title: "DOCUMENTS & UPDATES",
       items: [
-        { label: "Reports & Analytics", href: "/student/reports", icon: PieChart },
         { label: "Offer & Certificates", href: "/student/documents", icon: FileText },
         { label: "Notifications", href: "/student/notifications", icon: Bell },
       ],
     },
     {
-      title: "ACCOUNT & SUPPORT",
+      title: "ACCOUNT",
       items: [
         { label: "Profile & Settings", href: "/student/settings", icon: Settings },
-        { label: "Security & Devices", href: "/student/security", icon: Shield },
-        { label: "Help & Support", href: "/student/support", icon: LifeBuoy },
       ],
     },
   ];

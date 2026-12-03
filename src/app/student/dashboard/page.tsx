@@ -131,7 +131,7 @@ export default function StudentDashboardPage() {
         timeLeft,
         priority,
         priorityColor,
-        href: "/student/activities",
+        href: "/student/tasks",
       };
     });
 
@@ -155,9 +155,9 @@ export default function StudentDashboardPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/student/activities">
+            <Link href="/student/tasks">
               <Button size="sm" className="bg-[#E52329] hover:bg-[#C41C22] text-white font-bold rounded-xl shadow-md shadow-red-500/20 text-xs px-4 py-2 transition-transform hover:scale-[1.02]">
-                View Assignments
+                View Project Tasks
               </Button>
             </Link>
           </div>
@@ -227,7 +227,7 @@ export default function StudentDashboardPage() {
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
                 <h3 className="text-sm font-bold text-slate-900">Upcoming Deadlines</h3>
                 <Link
-                  href="/student/activities"
+                  href="/student/tasks"
                   className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline"
                 >
                   View All
@@ -335,9 +335,9 @@ export default function StudentDashboardPage() {
             {/* Recent Activities Timeline */}
             <Card className="p-5 rounded-2xl bg-white border-slate-200/90 shadow-xs">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">Recent Activities</h3>
+                <h3 className="text-sm font-bold text-slate-900">Recent Submissions</h3>
                 <Link
-                  href="/student/submissions"
+                  href="/student/tasks"
                   className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline"
                 >
                   View All
@@ -351,9 +351,9 @@ export default function StudentDashboardPage() {
                   <p className="text-[11px] text-slate-400 mt-1">
                     Your completed assignments, submissions, and grades will appear here once submitted.
                   </p>
-                  <Link href="/student/activities" className="inline-block mt-3">
+                  <Link href="/student/tasks" className="inline-block mt-3">
                     <Button size="sm" variant="outline" className="text-xs font-bold rounded-xl border-slate-300">
-                      Browse Assignments
+                      Open Project Tasks
                     </Button>
                   </Link>
                 </div>
@@ -413,13 +413,13 @@ export default function StudentDashboardPage() {
                   </Button>
                 </Link>
 
-                <Link href="/student/activities">
+                <Link href="/student/assessments">
                   <Button
                     variant="outline"
                     className="w-full text-xs font-bold border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/50 py-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
-                    <span>View Activities</span>
+                    <span>Assessments</span>
                   </Button>
                 </Link>
 

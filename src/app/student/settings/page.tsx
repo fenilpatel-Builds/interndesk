@@ -4,24 +4,10 @@ import React, { useState, useEffect } from "react";
 import { StudentTopbar } from "@/components/student/topbar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  User,
-  Shield,
-  Bell,
-  Palette,
-  CheckCircle2,
-  Camera,
-  IdCard,
-  Mail,
-  Building,
-  GraduationCap,
-} from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { parseClientSessionCookie } from "@/lib/auth/client-session";
-import { INSTITUTE_CONFIG } from "@/lib/institute/config";
 
 export default function StudentSettingsPage() {
-  const [activeTab, setActiveTab] = useState<"Profile" | "Security" | "Notifications" | "Appearance">("Profile");
-
   const [fullName, setFullName] = useState("Student Intern");
   const [email, setEmail] = useState("");
   const [studentId, setStudentId] = useState("AT-2026");
@@ -57,29 +43,11 @@ export default function StudentSettingsPage() {
       <StudentTopbar title="Settings & Profile" studentName={fullName} />
 
       <main className="flex-1 overflow-y-auto p-6 space-y-6">
-        {/* Header matching Image 1 Bottom Right */}
         <div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Settings</h2>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Profile &amp; Settings</h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Manage your profile, preferences and security
+            Manage your student profile details
           </p>
-        </div>
-
-        {/* Tabs: Profile, Security, Notifications, Appearance */}
-        <div className="flex items-center gap-1.5 p-1 bg-white border border-slate-200/90 rounded-2xl w-fit shadow-xs">
-          {(["Profile", "Security", "Notifications", "Appearance"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                activeTab === tab
-                  ? "bg-[#0F4C81] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
         </div>
 
         {toastMessage && (
@@ -89,9 +57,7 @@ export default function StudentSettingsPage() {
           </div>
         )}
 
-        {/* Profile Tab matching Image 1 Bottom Right */}
-        {activeTab === "Profile" && (
-          <Card className="p-6 sm:p-8 rounded-3xl bg-white border-slate-200/90 shadow-xs max-w-3xl">
+        <Card className="p-6 sm:p-8 rounded-3xl bg-white border-slate-200/90 shadow-xs max-w-3xl">
             <form onSubmit={handleSaveProfile} className="space-y-6">
               {/* Avatar + Edit Photo */}
               <div className="flex items-center gap-4">
@@ -182,28 +148,6 @@ export default function StudentSettingsPage() {
               </div>
             </form>
           </Card>
-        )}
-
-        {/* Security Tab */}
-        {activeTab === "Security" && (
-          <Card className="p-6 rounded-3xl bg-white border-slate-200/90 shadow-xs max-w-2xl space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Security &amp; Credentials</h3>
-            <p className="text-xs text-slate-500">
-              Manage your password and multi-factor authentication methods.
-            </p>
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-800">Email OTP Two-Factor Authentication</h4>
-                  <p className="text-[11px] text-slate-500">Dispatches 6-digit verification codes to your institute inbox.</p>
-                </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                  Enabled
-                </span>
-              </div>
-            </div>
-          </Card>
-        )}
       </main>
     </div>
   );

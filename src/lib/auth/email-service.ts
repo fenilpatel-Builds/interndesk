@@ -476,7 +476,7 @@ export async function sendActivityPublishedEmail(
     `,
     actionButton: {
       text: "View Activity Details",
-      url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/student/activities`,
+      url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/student/tasks`,
     },
   });
 }
@@ -500,7 +500,7 @@ export async function sendSubmissionReviewedEmail(
     `,
     actionButton: {
       text: "View Review Feedback",
-      url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/student/activities`,
+      url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/student/tasks`,
     },
   });
 }

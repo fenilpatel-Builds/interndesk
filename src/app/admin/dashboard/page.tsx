@@ -509,7 +509,7 @@ export default function AdminDashboardPage() {
             </Card>
           </Link>
 
-          <Link href="/admin/activities?tab=SUBMISSIONS&status=SUBMITTED" className="block group">
+          <Link href="/admin/tasks" className="block group">
             <Card className="p-4 border-slate-200/90 shadow-2xs bg-white rounded-2xl transition-all duration-200 group-hover:border-amber-400 group-hover:shadow-md cursor-pointer h-full flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Pending Approvals</span>
@@ -517,7 +517,7 @@ export default function AdminDashboardPage() {
               </div>
               <div className="text-2xl font-black text-amber-600 mt-1">{metrics.pendingApprovals}</div>
               <span className="text-[10px] text-amber-600 font-semibold flex items-center gap-1">
-                Requires review &amp; grading →
+                Review project tasks →
               </span>
             </Card>
           </Link>
@@ -781,7 +781,7 @@ export default function AdminDashboardPage() {
               </span>
             </div>
             <span className="text-xs text-slate-500">
-              Direct access to credential issuance, activities &amp; online tests
+              Direct access to credential issuance, project tasks &amp; online tests
             </span>
           </div>
 
@@ -806,13 +806,13 @@ export default function AdminDashboardPage() {
               </Button>
             </Link>
 
-            <Link href="/admin/activities">
+            <Link href="/admin/tasks">
               <Button
                 variant="outline"
                 className="w-full justify-start text-xs font-bold rounded-2xl h-11 border-slate-200 hover:border-purple-400 hover:bg-purple-50/40 text-slate-800 shadow-2xs cursor-pointer"
               >
                 <Layers className="w-4 h-4 mr-2 text-purple-600 shrink-0" />
-                <span className="truncate">Publish Activity / Task</span>
+                <span className="truncate">Assign Project Task</span>
               </Button>
             </Link>
 

@@ -170,13 +170,6 @@ const SEARCH_DATABASE: SearchItem[] = [
     href: "/student/daily-reports",
   },
   {
-    id: "n3",
-    title: "Help & Support Center",
-    category: "NAVIGATION",
-    description: "Frequently asked questions and support ticket helpdesk",
-    href: "/student/support",
-  },
-  {
     id: "n4",
     title: "Internship Calendar & Schedule",
     category: "NAVIGATION",

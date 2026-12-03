@@ -4,8 +4,8 @@ import { NextRequest } from "next/server";
 import { signSessionToken } from "../src/lib/auth/session-token";
 
 describe("Guest Mode & Authentication Boundary Security", () => {
-  it("redirects unauthenticated guest accessing /student/submissions to /login", async () => {
-    const req = new NextRequest("http://localhost:3000/student/submissions", {
+  it("redirects unauthenticated guest accessing /student/tasks to /login", async () => {
+    const req = new NextRequest("http://localhost:3000/student/tasks", {
       method: "GET",
     });
 
@@ -44,7 +44,7 @@ describe("Guest Mode & Authentication Boundary Security", () => {
     expect(res.headers.get("location")).toBe("http://localhost:3000/login");
   });
 
-  it("allows authenticated student to access /student/submissions", async () => {
+  it("allows authenticated student to access /student/tasks", async () => {
     const studentToken = signSessionToken({
       id: "usr-student-fenil",
       email: "fenil.patel@akashtechnolabs.com",
@@ -52,7 +52,7 @@ describe("Guest Mode & Authentication Boundary Security", () => {
       name: "Fenil Patel",
     });
 
-    const req = new NextRequest("http://localhost:3000/student/submissions", {
+    const req = new NextRequest("http://localhost:3000/student/tasks", {
       method: "GET",
       headers: {
         cookie: `interndesk_user=${studentToken}`,

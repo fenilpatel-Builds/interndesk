@@ -39,8 +39,8 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/student/activities" className="hover:text-red-400 transition-colors">
-                  Academic Activities Hub
+                <Link href="/programs" className="hover:text-red-400 transition-colors">
+                  Programs &amp; Tracks
                 </Link>
               </li>
               <li>

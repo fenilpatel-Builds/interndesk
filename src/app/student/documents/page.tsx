@@ -686,9 +686,9 @@ export default function StudentDocumentsPage() {
                       Request Offer Letter (1-Time)
                     </Button>
                   )}
-                  <Link href="/student/activities">
+                  <Link href="/student/tasks">
                     <Button variant="outline" className="font-bold text-xs rounded-xl px-5 py-2.5 cursor-pointer">
-                      View Academic Activities
+                      View Project Tasks
                     </Button>
                   </Link>
                 </div>
