@@ -27,13 +27,21 @@ import {
   Trash2,
   Sparkles,
   BookOpen,
+  Eye,
+  ChevronDown,
+  ChevronUp,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDate } from "@/lib/utils";
-import { downloadAkashOfferLetterPdf } from "@/lib/documents/akash-pdf-generator";
+import {
+  downloadAkashOfferLetterPdf,
+  generateAkashOfferLetterPdf,
+  type OfferLetterData,
+} from "@/lib/documents/akash-pdf-generator";
 import { generateExamCertificatePdf } from "@/lib/assessments/certificate-pdf-generator";
 import type { StudentProfile360Data } from "@/lib/students/student-profile-360";
 import type { OfficialOfferLetter } from "@/lib/documents/document-store";
@@ -89,10 +97,48 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    id: string;
+    title: string;
+    subtitle: string;
+    pdfUrl: string;
+    filename: string;
+    status?: string;
+    verificationCode?: string;
+    letterText?: string;
+  } | null>(null);
+  const [showRawLetterText, setShowRawLetterText] = useState(false);
+
+  const [docSearch, setDocSearch] = useState("");
+  const [docFilter, setDocFilter] = useState<"ALL" | "APPROVED" | "PENDING">("ALL");
+  const [emailFilter, setEmailFilter] = useState<"ALL" | "DELIVERED" | "ISSUES">("ALL");
+  const [taskFilter, setTaskFilter] = useState<"ALL" | "COMPLETED" | "ACTIVE" | "GROUP">("ALL");
+
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
+  const [expandedEmailId, setExpandedEmailId] = useState<string | null>(null);
+  const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const closePreview = () => {
+    setPreviewState((prev) => {
+      if (prev?.pdfUrl) {
+        URL.revokeObjectURL(prev.pdfUrl);
+      }
+      return null;
+    });
+    setShowRawLetterText(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewState?.pdfUrl) {
+        URL.revokeObjectURL(previewState.pdfUrl);
+      }
+    };
+  }, [previewState?.pdfUrl]);
 
   const cacheKey = `interndesk_student_360_${(email || id || "unknown").toLowerCase().trim()}`;
 
@@ -160,45 +206,85 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
     loadFullProfile(false, hydrated);
   }, [email, id]);
 
+  const buildOfferLetterData = (doc: OfficialOfferLetter): { payload: OfferLetterData; filename: string } => {
+    const cleanName = (
+      doc.template_data?.student_name ||
+      doc.recipient_name ||
+      data?.profile.name ||
+      name
+    )
+      .replace(/^(Mr\.|Ms\.)\s*/i, "")
+      .trim();
+
+    const payload: OfferLetterData = {
+      salutation: doc.template_data?.salutation || "Mr.",
+      studentName: cleanName,
+      internshipPosition:
+        doc.recipient_role ||
+        `${doc.template_data?.technology || data?.profile.technology || "Software"} Intern`,
+      technology: doc.template_data?.technology || data?.profile.technology || "Engineering",
+      commencementDate: doc.template_data?.commencement_date || "01-06-2026",
+      continueUntilDate: doc.template_data?.continue_until_date || "30-11-2026",
+      letterDate: doc.issued_date,
+      documentNumber: doc.document_number,
+      title: doc.title,
+      customDescription: doc.description_content || undefined,
+      isCustomEdited: Boolean(doc.description_content),
+      templateType: doc.template_type,
+      customUniversity: doc.template_data?.university,
+      purpose: doc.template_data?.purpose,
+      signatoryName: doc.template_data?.signatory_name || "Akash Padhiyar",
+      signatoryRole: doc.template_data?.signatory_title || "CEO",
+      attachedFile: doc.attached_file || doc.template_data?.attached_file,
+    };
+
+    const filename = `${doc.document_number || cleanName}_${doc.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+    return { payload, filename };
+  };
+
   const handleDownloadLetterPdf = async (doc: OfficialOfferLetter) => {
     setDownloadingDocId(doc.id);
     try {
-      const cleanName = (
-        doc.template_data?.student_name ||
-        doc.recipient_name ||
-        data?.profile.name ||
-        name
-      )
-        .replace(/^(Mr\.|Ms\.)\s*/i, "")
-        .trim();
-
-      await downloadAkashOfferLetterPdf(
-        {
-          salutation: doc.template_data?.salutation || "Mr.",
-          studentName: cleanName,
-          internshipPosition:
-            doc.recipient_role ||
-            `${doc.template_data?.technology || data?.profile.technology || "Software"} Intern`,
-          technology: doc.template_data?.technology || data?.profile.technology || "Engineering",
-          commencementDate: doc.template_data?.commencement_date || "01-06-2026",
-          continueUntilDate: doc.template_data?.continue_until_date || "30-11-2026",
-          letterDate: doc.issued_date,
-          documentNumber: doc.document_number,
-          title: doc.title,
-          customDescription: doc.description_content || undefined,
-          isCustomEdited: Boolean(doc.description_content),
-          templateType: doc.template_type,
-          customUniversity: doc.template_data?.university,
-          purpose: doc.template_data?.purpose,
-          signatoryName: doc.template_data?.signatory_name || "Akash Padhiyar",
-          signatoryRole: doc.template_data?.signatory_title || "CEO",
-          attachedFile: doc.attached_file || doc.template_data?.attached_file,
-        },
-        `${doc.document_number || cleanName}_${doc.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`
-      );
+      const { payload, filename } = buildOfferLetterData(doc);
+      await downloadAkashOfferLetterPdf(payload, filename);
     } finally {
       setDownloadingDocId(null);
     }
+  };
+
+  const handlePreviewLetterPdf = async (doc: OfficialOfferLetter) => {
+    setPreviewLoadingId(doc.id);
+    try {
+      const { payload, filename } = buildOfferLetterData(doc);
+      const bytes = await generateAkashOfferLetterPdf(payload);
+      const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
+      const pdfUrl = URL.createObjectURL(blob);
+      setPreviewState((prev) => {
+        if (prev?.pdfUrl) URL.revokeObjectURL(prev.pdfUrl);
+        return {
+          id: doc.id,
+          title: doc.title,
+          subtitle: `Doc Ref: ${doc.document_number} • Issued: ${doc.issued_date} • Role: ${doc.recipient_role}`,
+          pdfUrl,
+          filename,
+          status: doc.status,
+          verificationCode: doc.verification_code,
+          letterText: doc.description_content || undefined,
+        };
+      });
+      setShowRawLetterText(false);
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const triggerBlobDownload = (url: string, filename: string) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   const handleDownloadExamCertPdf = async (attempt: AssessmentAttempt) => {
@@ -207,15 +293,37 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
       const bytes = await generateExamCertificatePdf(attempt);
       const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(data?.profile.name || "Student").replace(/\s+/g, "_")}_${attempt.assessment_title.replace(/[^a-zA-Z0-9_-]/g, "_")}_Certificate.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      triggerBlobDownload(
+        url,
+        `${(data?.profile.name || "Student").replace(/\s+/g, "_")}_${attempt.assessment_title.replace(/[^a-zA-Z0-9_-]/g, "_")}_Certificate.pdf`
+      );
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     } finally {
       setDownloadingDocId(null);
+    }
+  };
+
+  const handlePreviewExamCertPdf = async (attempt: AssessmentAttempt) => {
+    setPreviewLoadingId(attempt.id);
+    try {
+      const bytes = await generateExamCertificatePdf(attempt);
+      const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
+      const pdfUrl = URL.createObjectURL(blob);
+      const filename = `${(data?.profile.name || "Student").replace(/\s+/g, "_")}_${attempt.assessment_title.replace(/[^a-zA-Z0-9_-]/g, "_")}_Certificate.pdf`;
+      setPreviewState((prev) => {
+        if (prev?.pdfUrl) URL.revokeObjectURL(prev.pdfUrl);
+        return {
+          id: attempt.id,
+          title: `${attempt.assessment_title} — Merit Certificate`,
+          subtitle: `Score: ${attempt.percentage}% (${attempt.score}/${attempt.total_marks}) • Submitted ${formatDateTimeDisplay(attempt.submitted_at)}`,
+          pdfUrl,
+          filename,
+          status: "PASSED",
+        };
+      });
+      setShowRawLetterText(false);
+    } finally {
+      setPreviewLoadingId(null);
     }
   };
 
@@ -299,11 +407,47 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
     },
     {
       key: "EXAMS",
-      label: "Exams & Activities",
+      label: "Exams & Assessments",
       count: (stats?.totalAssessments ?? 0) + (stats?.totalActivitySubmissions ?? 0),
       icon: <Award className="w-3.5 h-3.5" />,
     },
   ];
+
+  const selectTab = (tab: TabKey) => {
+    closePreview();
+    setActiveTab(tab);
+  };
+
+  const filteredDocs = (data?.documents || []).filter((d) => {
+    const q = docSearch.trim().toLowerCase();
+    const matchesQ =
+      !q ||
+      d.title.toLowerCase().includes(q) ||
+      d.document_number.toLowerCase().includes(q) ||
+      (d.recipient_role || "").toLowerCase().includes(q);
+    if (!matchesQ) return false;
+    if (docFilter === "APPROVED") {
+      return d.approval_status === "APPROVED" || d.status === "ISSUED" || d.status === "ACCEPTED";
+    }
+    if (docFilter === "PENDING") {
+      return d.status === "PENDING_APPROVAL" || d.approval_status === "PENDING";
+    }
+    return true;
+  });
+
+  const filteredEmails = (data?.emails || []).filter((mail) => {
+    const delivered = mail.status === "DELIVERED" || mail.status === "SENT";
+    if (emailFilter === "DELIVERED") return delivered;
+    if (emailFilter === "ISSUES") return !delivered;
+    return true;
+  });
+
+  const filteredTasks = (data?.tasks || []).filter((t) => {
+    if (taskFilter === "COMPLETED") return t.status === "COMPLETED";
+    if (taskFilter === "ACTIVE") return t.status !== "COMPLETED";
+    if (taskFilter === "GROUP") return t.isGroupTask;
+    return true;
+  });
 
   const showSection = (section: Exclude<TabKey, "ALL">) =>
     activeTab === "ALL" || activeTab === section;
@@ -463,7 +607,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
             <div className="p-5 bg-slate-50/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <button
                 type="button"
-                onClick={() => setActiveTab("LETTERS")}
+                onClick={() => selectTab("LETTERS")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
@@ -479,7 +623,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               <button
                 type="button"
-                onClick={() => setActiveTab("EMAILS")}
+                onClick={() => selectTab("EMAILS")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
@@ -495,7 +639,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               <button
                 type="button"
-                onClick={() => setActiveTab("TASKS")}
+                onClick={() => selectTab("TASKS")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
@@ -511,7 +655,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               <button
                 type="button"
-                onClick={() => setActiveTab("REPORTS")}
+                onClick={() => selectTab("REPORTS")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
@@ -527,7 +671,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               <button
                 type="button"
-                onClick={() => setActiveTab("ATTENDANCE")}
+                onClick={() => selectTab("ATTENDANCE")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
@@ -543,11 +687,11 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
 
               <button
                 type="button"
-                onClick={() => setActiveTab("EXAMS")}
+                onClick={() => selectTab("EXAMS")}
                 className="text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                  Exams &amp; Activities
+                  Exams &amp; Assessments
                 </span>
                 <p className="text-base font-black text-slate-900 mt-0.5">
                   {stats.avgAssessmentPct !== null
@@ -555,361 +699,614 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                     : `${stats.totalAssessments} Exams`}
                 </p>
                 <span className="text-[11px] text-emerald-700 font-semibold">
-                  {stats.totalActivitySubmissions} activity submission(s)
+                  {stats.passedAssessments} passed certificate(s)
                 </span>
               </button>
             </div>
           </Card>
 
-          {/* Section Filter Tabs */}
-          <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-1.5 shadow-2xs">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === tab.key
-                    ? "bg-[#0F4C81] text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-                {typeof tab.count === "number" && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                      activeTab === tab.key
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {/* SECTION: LETTERS & CERTIFICATES */}
-          {showSection("LETTERS") && (
+          {/* FULL-PAGE DOCUMENT / CERTIFICATE PDF PREVIEW */}
+          {previewState ? (
             <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-[#0F4C81]" />
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    Generated &amp; Issued Letters / Certificates
-                  </h3>
-                </div>
-                <span className="text-[11px] font-bold text-slate-500">
-                  {data.documents.length} official document(s) • {stats.passedAssessments} exam certificate(s)
-                </span>
-              </div>
-
-              {data.documents.length === 0 ? (
-                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
-                  No official letters or internship certificates have been generated for this student yet.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {data.documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-slate-900 text-sm">{doc.title}</span>
-                            <StatusBadge status={doc.status} />
-                            {doc.attached_file?.name && (
-                              <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">
-                                Attached: {doc.attached_file.name}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                            <span>
-                              Doc Ref: <strong className="font-mono text-slate-800">{doc.document_number}</strong>
-                            </span>
-                            <span>•</span>
-                            <span>Issued: {doc.issued_date}</span>
-                            <span>•</span>
-                            <span>Role: {doc.recipient_role}</span>
-                            {doc.verification_code && (
-                              <>
-                                <span>•</span>
-                                <span className="font-mono">Verify: {doc.verification_code}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {doc.description_content && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setExpandedDocId(expandedDocId === doc.id ? null : doc.id)
-                              }
-                              className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white"
-                            >
-                              {expandedDocId === doc.id ? "Hide Letter Text" : "Read Letter Text"}
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={downloadingDocId === doc.id}
-                            onClick={() => handleDownloadLetterPdf(doc)}
-                            className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white text-xs font-bold h-8 px-3.5 rounded-xl cursor-pointer flex items-center gap-1.5"
-                          >
-                            {downloadingDocId === doc.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                            <span>Download PDF</span>
-                          </Button>
-                        </div>
-                      </div>
-
-                      {expandedDocId === doc.id && doc.description_content && (
-                        <div className="p-4 rounded-xl bg-white border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed text-xs">
-                          {doc.description_content}
-                        </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={closePreview}
+                    className="rounded-xl text-xs font-bold cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
+                    Back to List
+                  </Button>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                        {previewState.title}
+                      </h3>
+                      {previewState.status && <StatusBadge status={previewState.status} />}
+                      {previewState.verificationCode && (
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          Verify: {previewState.verificationCode}
+                        </span>
                       )}
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {data.assessments.some((a) => a.passed) && (
-                <div className="space-y-2.5 pt-2">
-                  <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    Earned Assessment Certificates
-                  </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {data.assessments
-                      .filter((a) => a.passed)
-                      .map((attempt) => (
-                        <div
-                          key={`cert_${attempt.id}`}
-                          className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/50 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div>
-                            <p className="font-bold text-slate-900">
-                              {attempt.assessment_title} — Merit Certificate
-                            </p>
-                            <p className="text-[11px] text-slate-600">
-                              Score: <strong>{attempt.percentage}%</strong> ({attempt.score}/{attempt.total_marks}) • {formatDateTimeDisplay(attempt.submitted_at)}
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={downloadingDocId === attempt.id}
-                            onClick={() => handleDownloadExamCertPdf(attempt)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3 rounded-xl cursor-pointer flex items-center gap-1.5"
-                          >
-                            {downloadingDocId === attempt.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                            <span>Download Certificate</span>
-                          </Button>
-                        </div>
-                      ))}
+                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      {previewState.subtitle}
+                    </p>
                   </div>
                 </div>
-              )}
-            </Card>
-          )}
 
-          {/* SECTION: EMAILS SENT & HISTORY */}
-          {showSection("EMAILS") && (
-            <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-[#0F4C81]" />
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    Emails Sent &amp; Delivery History ({data.emails.length})
-                  </h3>
-                </div>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {stats.deliveredEmails} delivered • {stats.failedEmails} failed / missing email
-                </span>
-              </div>
-
-              {data.emails.length === 0 ? (
-                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
-                  No official letter emails have been sent to this student yet.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {data.emails.map((mail) => {
-                    const delivered = mail.status === "DELIVERED" || mail.status === "SENT";
-                    return (
-                      <div
-                        key={mail.id}
-                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Send className="w-3.5 h-3.5 text-[#0F4C81]" />
-                              <span className="font-bold text-slate-900 text-sm">
-                                {mail.emailSubject}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                              <span>
-                                To:{" "}
-                                <strong className="font-mono text-slate-700">
-                                  {mail.recipientEmail || "Missing Email"}
-                                </strong>
-                              </span>
-                              <span>•</span>
-                              <span>Sent: {formatDateTimeDisplay(mail.sentAt)}</span>
-                              <span>•</span>
-                              <span>By: {mail.sentBy}</span>
-                              {mail.pdfFilename && (
-                                <>
-                                  <span>•</span>
-                                  <span className="font-mono text-blue-700">
-                                    📎 {mail.pdfFilename}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <span
-                            className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                              delivered
-                                ? "bg-emerald-100 text-emerald-800"
-                                : mail.status === "MISSING_EMAIL" || mail.status === "INVALID_EMAIL"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-red-100 text-red-800"
-                            }`}
-                          >
-                            {delivered ? `✓ ${mail.status} (${mail.provider})` : mail.status}
-                          </span>
-                        </div>
-
-                        {mail.emailMessage && (
-                          <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 whitespace-pre-line">
-                            {mail.emailMessage}
-                          </div>
-                        )}
-
-                        {!delivered && mail.errorMessage && (
-                          <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 font-medium">
-                            Delivery Issue: {mail.errorMessage}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </Card>
-          )}
-
-          {/* SECTION: DAILY WORK REPORTS */}
-          {showSection("REPORTS") && (
-            <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <ClipboardList className="w-4 h-4 text-[#0F4C81]" />
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    Daily Work Reports ({data.dailyReports.length})
-                  </h3>
-                </div>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {stats.submittedReports} submitted • {stats.reviewedReports} reviewed
-                </span>
-              </div>
-
-              {data.dailyReports.length === 0 ? (
-                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
-                  No daily work reports submitted by this student yet.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {data.dailyReports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2.5"
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {previewState.letterText && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowRawLetterText((v) => !v)}
+                      className="rounded-xl text-xs font-semibold cursor-pointer bg-white"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900 text-sm">
-                            {formatDate(rep.date)}
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            ({rep.entries.length} activity slot{rep.entries.length === 1 ? "" : "s"})
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-slate-400">
-                            Updated {formatDateTimeDisplay(rep.updatedAt)}
-                          </span>
-                          <StatusBadge status={rep.status} />
-                        </div>
-                      </div>
+                      {showRawLetterText ? "Hide Letter Text" : "View Letter Text"}
+                    </Button>
+                  )}
+                  <a
+                    href={previewState.pdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#0F4C81]" />
+                    <span>Open in New Tab</span>
+                  </a>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => triggerBlobDownload(previewState.pdfUrl, previewState.filename)}
+                    className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white text-xs font-bold h-8 px-3.5 rounded-xl cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </Button>
+                </div>
+              </div>
 
-                      {rep.entries.length > 0 && (
-                        <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
-                          {rep.entries.map((slot) => (
-                            <div key={slot.id} className="px-3.5 py-2.5 flex items-start gap-4">
-                              <span className="font-mono font-bold text-[#0F4C81] shrink-0 w-32">
-                                {slot.time}
-                              </span>
-                              <span className="text-slate-700 leading-relaxed">{slot.desc}</span>
+              {showRawLetterText && previewState.letterText && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed text-xs">
+                  {previewState.letterText}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100">
+                <iframe
+                  src={`${previewState.pdfUrl}#view=FitH`}
+                  title={previewState.title}
+                  className="w-full h-[78vh] min-h-[640px] bg-white"
+                />
+              </div>
+            </Card>
+          ) : (
+            <>
+              {/* Section Filter Tabs */}
+              <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-1.5 shadow-2xs">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => selectTab(tab.key)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      activeTab === tab.key
+                        ? "bg-[#0F4C81] text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                    {typeof tab.count === "number" && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                          activeTab === tab.key
+                            ? "bg-white/20 text-white"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {/* SECTION: LETTERS & CERTIFICATES */}
+              {showSection("LETTERS") && (
+                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#0F4C81]" />
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Generated &amp; Issued Letters / Certificates
+                      </h3>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {data.documents.length > 0 && (
+                        <>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={docSearch}
+                              onChange={(e) => setDocSearch(e.target.value)}
+                              placeholder="Search title or ref..."
+                              className="pl-8 pr-3 py-1 text-[11px] rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500 w-44"
+                            />
+                          </div>
+                          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                            {(["ALL", "APPROVED", "PENDING"] as const).map((f) => (
+                              <button
+                                key={f}
+                                type="button"
+                                onClick={() => setDocFilter(f)}
+                                className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                  docFilter === f
+                                    ? "bg-[#0F4C81] text-white"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                {f === "ALL" ? "All" : f === "APPROVED" ? "Approved" : "Pending"}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {data.documents.length} document(s) • {stats.passedAssessments} exam cert(s)
+                      </span>
+                    </div>
+                  </div>
+
+                  {data.documents.length === 0 ? (
+                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No official letters or internship certificates have been generated for this student yet.
+                    </div>
+                  ) : filteredDocs.length === 0 ? (
+                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No documents match the current filter.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {filteredDocs.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-slate-900 text-sm">{doc.title}</span>
+                                <StatusBadge status={doc.status} />
+                                {doc.attached_file?.name && (
+                                  <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">
+                                    Attached: {doc.attached_file.name}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                                <span>
+                                  Doc Ref: <strong className="font-mono text-slate-800">{doc.document_number}</strong>
+                                </span>
+                                <span>•</span>
+                                <span>Issued: {doc.issued_date}</span>
+                                <span>•</span>
+                                <span>Role: {doc.recipient_role}</span>
+                                {doc.verification_code && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="font-mono">Verify: {doc.verification_code}</span>
+                                  </>
+                                )}
+                              </div>
                             </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={previewLoadingId === doc.id}
+                                onClick={() => handlePreviewLetterPdf(doc)}
+                                className="text-xs font-bold h-8 px-3 rounded-xl cursor-pointer bg-white border-blue-200 text-[#0F4C81] hover:bg-blue-50 flex items-center gap-1.5"
+                              >
+                                {previewLoadingId === doc.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                                <span>Preview</span>
+                              </Button>
+
+                              {doc.description_content && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setExpandedDocId(expandedDocId === doc.id ? null : doc.id)
+                                  }
+                                  className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white"
+                                >
+                                  {expandedDocId === doc.id ? "Hide Text" : "Read Text"}
+                                </Button>
+                              )}
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={downloadingDocId === doc.id}
+                                onClick={() => handleDownloadLetterPdf(doc)}
+                                className="bg-[#0F4C81] hover:bg-[#0C3D68] text-white text-xs font-bold h-8 px-3.5 rounded-xl cursor-pointer flex items-center gap-1.5"
+                              >
+                                {downloadingDocId === doc.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                <span>Download PDF</span>
+                              </Button>
+                            </div>
+                          </div>
+
+                          {expandedDocId === doc.id && doc.description_content && (
+                            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 whitespace-pre-line leading-relaxed text-xs">
+                              {doc.description_content}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {data.assessments.some((a) => a.passed) && (
+                    <div className="space-y-2.5 pt-2">
+                      <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        Earned Assessment Certificates
+                      </h4>
+                      <div className="divide-y divide-emerald-200 rounded-xl border border-emerald-200 bg-emerald-50/30 overflow-hidden">
+                        {data.assessments
+                          .filter((a) => a.passed)
+                          .map((attempt) => (
+                            <div
+                              key={`cert_${attempt.id}`}
+                              className="p-3.5 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div>
+                                <p className="font-bold text-slate-900">
+                                  {attempt.assessment_title} — Merit Certificate
+                                </p>
+                                <p className="text-[11px] text-slate-600">
+                                  Score: <strong>{attempt.percentage}%</strong> ({attempt.score}/{attempt.total_marks}) • {formatDateTimeDisplay(attempt.submitted_at)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={previewLoadingId === attempt.id}
+                                  onClick={() => handlePreviewExamCertPdf(attempt)}
+                                  className="text-xs font-bold h-8 px-3 rounded-xl cursor-pointer bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5"
+                                >
+                                  {previewLoadingId === attempt.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Eye className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Preview</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={downloadingDocId === attempt.id}
+                                  onClick={() => handleDownloadExamCertPdf(attempt)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3 rounded-xl cursor-pointer flex items-center gap-1.5"
+                                >
+                                  {downloadingDocId === attempt.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Download Certificate</span>
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {/* SECTION: EMAILS SENT & HISTORY */}
+              {showSection("EMAILS") && (
+                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-[#0F4C81]" />
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Emails Sent &amp; Delivery History ({data.emails.length})
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {data.emails.length > 0 && (
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                          {(["ALL", "DELIVERED", "ISSUES"] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => setEmailFilter(f)}
+                              className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                emailFilter === f
+                                  ? "bg-[#0F4C81] text-white"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              {f === "ALL" ? "All" : f === "DELIVERED" ? "Delivered" : "Issues"}
+                            </button>
                           ))}
                         </div>
                       )}
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {stats.deliveredEmails} delivered • {stats.failedEmails} issues
+                      </span>
+                    </div>
+                  </div>
 
-                      {rep.comment && (
-                        <div className="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 text-[11px] text-blue-900">
-                          <strong>Admin Feedback{rep.reviewedBy ? ` (${rep.reviewedBy})` : ""}:</strong>{" "}
-                          {rep.comment}
+                  {data.emails.length === 0 ? (
+                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No official letter emails have been sent to this student yet.
+                    </div>
+                  ) : filteredEmails.length === 0 ? (
+                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No email records match this filter.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {filteredEmails.map((mail) => {
+                        const delivered = mail.status === "DELIVERED" || mail.status === "SENT";
+                        const isExpanded = expandedEmailId === mail.id;
+                        return (
+                          <div
+                            key={mail.id}
+                            className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="space-y-0.5 min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Send className="w-3.5 h-3.5 text-[#0F4C81] shrink-0" />
+                                  <span className="font-bold text-slate-900 text-sm">
+                                    {mail.emailSubject}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      delivered
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : mail.status === "MISSING_EMAIL" || mail.status === "INVALID_EMAIL"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-red-100 text-red-800"
+                                    }`}
+                                  >
+                                    {delivered ? `✓ ${mail.status} (${mail.provider})` : mail.status}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                                  <span>
+                                    To:{" "}
+                                    <strong className="font-mono text-slate-700">
+                                      {mail.recipientEmail || "Missing Email"}
+                                    </strong>
+                                  </span>
+                                  <span>•</span>
+                                  <span>Sent: {formatDateTimeDisplay(mail.sentAt)}</span>
+                                  <span>•</span>
+                                  <span>By: {mail.sentBy}</span>
+                                  {mail.pdfFilename && (
+                                    <>
+                                      <span>•</span>
+                                      <span className="font-mono text-blue-700">
+                                        📎 {mail.pdfFilename}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {mail.emailMessage && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setExpandedEmailId(isExpanded ? null : mail.id)}
+                                  className="text-xs h-8 px-3 rounded-xl cursor-pointer bg-white shrink-0 inline-flex items-center gap-1"
+                                >
+                                  {isExpanded ? (
+                                    <>
+                                      <ChevronUp className="w-3.5 h-3.5" />
+                                      <span>Hide Email</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ChevronDown className="w-3.5 h-3.5" />
+                                      <span>View Email</span>
+                                    </>
+                                  )}
+                                </Button>
+                              )}
+                            </div>
+
+                            {isExpanded && mail.emailMessage && (
+                              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 whitespace-pre-line">
+                                {mail.emailMessage}
+                              </div>
+                            )}
+
+                            {!delivered && mail.errorMessage && (
+                              <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 font-medium">
+                                Delivery Issue: {mail.errorMessage}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {/* SECTION: DAILY WORK REPORTS */}
+              {showSection("REPORTS") && (
+                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-[#0F4C81]" />
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Daily Work Reports ({data.dailyReports.length})
+                      </h3>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {stats.submittedReports} submitted • {stats.reviewedReports} reviewed
+                    </span>
+                  </div>
+
+                  {data.dailyReports.length === 0 ? (
+                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No daily work reports submitted by this student yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {data.dailyReports.map((rep, idx) => {
+                        const isOpen = expandedReportId ? expandedReportId === rep.id : idx === 0;
+                        return (
+                          <div
+                            key={rep.id}
+                            className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-slate-900 text-sm">
+                                  {formatDate(rep.date)}
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  ({rep.entries.length} activity slot{rep.entries.length === 1 ? "" : "s"})
+                                </span>
+                                <StatusBadge status={rep.status} />
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[10px] text-slate-400">
+                                  Updated {formatDateTimeDisplay(rep.updatedAt)}
+                                </span>
+                                {rep.entries.length > 0 && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setExpandedReportId(isOpen ? "__none__" : rep.id)}
+                                    className="text-xs h-7 px-2.5 rounded-lg cursor-pointer bg-white inline-flex items-center gap-1"
+                                  >
+                                    {isOpen ? (
+                                      <>
+                                        <ChevronUp className="w-3.5 h-3.5" />
+                                        <span>Hide Slots</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ChevronDown className="w-3.5 h-3.5" />
+                                        <span>View Slots</span>
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+
+                            {isOpen && rep.entries.length > 0 && (
+                              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/50">
+                                {rep.entries.map((slot) => (
+                                  <div key={slot.id} className="px-3.5 py-2 flex items-start gap-4">
+                                    <span className="font-mono font-bold text-[#0F4C81] shrink-0 w-32">
+                                      {slot.time}
+                                    </span>
+                                    <span className="text-slate-700 leading-relaxed">{slot.desc}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {rep.comment && (
+                              <div className="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 text-[11px] text-blue-900">
+                                <strong>Admin Feedback{rep.reviewedBy ? ` (${rep.reviewedBy})` : ""}:</strong>{" "}
+                                {rep.comment}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {/* SECTION: ASSIGNED TASKS & HISTORY */}
+              {showSection("TASKS") && (
+                <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <CheckSquare className="w-4 h-4 text-[#0F4C81]" />
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Assigned Tasks (Individual &amp; Group) &amp; History ({data.tasks.length})
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {data.tasks.length > 0 && (
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                          {(["ALL", "COMPLETED", "ACTIVE", "GROUP"] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => setTaskFilter(f)}
+                              className={`px-2.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                taskFilter === f
+                                  ? "bg-[#0F4C81] text-white"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              {f === "ALL"
+                                ? "All"
+                                : f === "COMPLETED"
+                                ? "Completed"
+                                : f === "ACTIVE"
+                                ? "Active"
+                                : "Group"}
+                            </button>
+                          ))}
                         </div>
                       )}
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {stats.completedTasks} completed • {stats.inProgressTasks} in progress
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          )}
+                  </div>
 
-          {/* SECTION: ASSIGNED TASKS & HISTORY */}
-          {showSection("TASKS") && (
-            <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4 text-[#0F4C81]" />
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    Assigned Tasks (Individual &amp; Group) &amp; Chronological History ({data.tasks.length})
-                  </h3>
-                </div>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {stats.completedTasks} completed • {stats.inProgressTasks} in progress
-                </span>
-              </div>
-
-              {data.tasks.length === 0 ? (
-                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
-                  No tasks have been assigned individually or via group projects to this student yet.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {data.tasks.map((task) => {
+                  {data.tasks.length === 0 ? (
+                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No tasks have been assigned individually or via group projects to this student yet.
+                    </div>
+                  ) : filteredTasks.length === 0 ? (
+                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
+                      No tasks match this filter.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {filteredTasks.map((task) => {
                     const isExpanded = expandedTaskId === task.id;
                     return (
                       <div
@@ -1147,22 +1544,22 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
             </Card>
           )}
 
-          {/* SECTION: EXAMS & ACTIVITIES */}
+          {/* SECTION: EXAMS & ASSESSMENTS */}
           {showSection("EXAMS") && (
             <Card className="p-5 border-slate-200 bg-white rounded-2xl shadow-2xs space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-[#0F4C81]" />
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    Assessments &amp; Activity Submissions
+                    Assessments &amp; Exam Certificates
                   </h3>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500">
-                  {data.assessments.length} assessment(s) • {data.activitySubmissions.length} activity submission(s)
+                  {data.assessments.length} assessment(s) • {stats.passedAssessments} passed
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div className="space-y-2.5">
                   <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                     Exam Attempts ({data.assessments.length})
@@ -1172,95 +1569,109 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                       No exam attempts recorded yet.
                     </div>
                   ) : (
-                    data.assessments.map((att) => (
-                      <div
-                        key={att.id}
-                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-slate-900">{att.assessment_title}</span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                att.passed
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-red-100 text-red-800"
-                              }`}
-                            >
-                              {att.passed ? `PASSED (${att.percentage}%)` : `NOT PASSED (${att.percentage}%)`}
-                            </span>
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {data.assessments.map((att) => (
+                        <div
+                          key={att.id}
+                          className="p-3.5 hover:bg-slate-50/70 transition-colors flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-slate-900">{att.assessment_title}</span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  att.passed
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-red-100 text-red-800"
+                                }`}
+                              >
+                                {att.passed ? `PASSED (${att.percentage}%)` : `NOT PASSED (${att.percentage}%)`}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Score: {att.score}/{att.total_marks} • Proctoring: {att.proctoring_flag} • {formatDateTimeDisplay(att.submitted_at)}
+                            </p>
                           </div>
-                          <p className="text-[11px] text-slate-500">
-                            Score: {att.score}/{att.total_marks} • Proctoring: {att.proctoring_flag} • {formatDateTimeDisplay(att.submitted_at)}
-                          </p>
+                          {att.passed && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={previewLoadingId === att.id}
+                                onClick={() => handlePreviewExamCertPdf(att)}
+                                className="text-xs font-bold h-8 px-2.5 rounded-xl cursor-pointer bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1"
+                              >
+                                {previewLoadingId === att.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                                <span>Preview</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={downloadingDocId === att.id}
+                                onClick={() => handleDownloadExamCertPdf(att)}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 px-3 rounded-xl cursor-pointer flex items-center gap-1"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Cert PDF</span>
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                        {att.passed && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={downloadingDocId === att.id}
-                            onClick={() => handleDownloadExamCertPdf(att)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-7 px-2.5 rounded-lg cursor-pointer"
-                          >
-                            <Download className="w-3 h-3 mr-1" />
-                            Cert PDF
-                          </Button>
-                        )}
-                      </div>
-                    ))
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                <div className="space-y-2.5">
-                  <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-[#0F4C81]" />
-                    Activity Submissions ({data.activitySubmissions.length})
-                  </h4>
-                  {data.activitySubmissions.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl border border-dashed border-slate-200 text-slate-500">
-                      No activity submissions recorded yet.
-                    </div>
-                  ) : (
-                    data.activitySubmissions.map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900">{sub.activityTitle}</span>
-                          <div className="flex items-center gap-2">
-                            {sub.score !== undefined && (
-                              <span className="text-[11px] font-bold text-[#0F4C81]">
-                                {sub.score} pts
-                              </span>
-                            )}
-                            <StatusBadge status={sub.status} />
+                {data.activitySubmissions.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-[#0F4C81]" />
+                      Recorded Submissions ({data.activitySubmissions.length})
+                    </h4>
+                    <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      {data.activitySubmissions.map((sub) => (
+                        <div key={sub.id} className="p-3.5 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">{sub.activityTitle}</span>
+                            <div className="flex items-center gap-2">
+                              {sub.score !== undefined && (
+                                <span className="text-[11px] font-bold text-[#0F4C81]">
+                                  {sub.score} pts
+                                </span>
+                              )}
+                              <StatusBadge status={sub.status} />
+                            </div>
                           </div>
-                        </div>
-                        <p className="text-slate-700">{sub.reportContent}</p>
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                          <span>Submitted {formatDateTimeDisplay(sub.submittedAt)}</span>
-                          {sub.attachmentUrl && (
-                            <a
-                              href={sub.attachmentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[#0F4C81] hover:underline font-medium"
-                            >
-                              <span>Attachment Link</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
+                          <p className="text-slate-700">{sub.reportContent}</p>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                            <span>Submitted {formatDateTimeDisplay(sub.submittedAt)}</span>
+                            {sub.attachmentUrl && (
+                              <a
+                                href={sub.attachmentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[#0F4C81] hover:underline font-medium"
+                              >
+                                <span>Attachment Link</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                          {sub.feedback && (
+                            <p className="text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                              <strong>Reviewer Feedback:</strong> {sub.feedback}
+                            </p>
                           )}
                         </div>
-                        {sub.feedback && (
-                          <p className="text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                            <strong>Reviewer Feedback:</strong> {sub.feedback}
-                          </p>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </Card>
           )}
@@ -1271,7 +1682,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <History className="w-4 h-4 text-[#0F4C81]" />
-                  Combined Student Activity Timeline ({data.timeline.length})
+                  Combined Student Timeline ({data.timeline.length})
                 </h3>
                 <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1285,33 +1696,51 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {data.timeline.slice(0, 30).map((item) => (
-                    <div
-                      key={item.id}
-                      className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                            {item.category.replace("_", " ")}
-                          </span>
-                          <span className="font-bold text-slate-900 truncate">
-                            {item.title}
-                          </span>
+                  {data.timeline.slice(0, 30).map((item) => {
+                    const targetTab: TabKey =
+                      item.category === "DOCUMENT"
+                        ? "LETTERS"
+                        : item.category === "EMAIL"
+                        ? "EMAILS"
+                        : item.category === "DAILY_REPORT"
+                        ? "REPORTS"
+                        : item.category === "TASK"
+                        ? "TASKS"
+                        : item.category === "ATTENDANCE"
+                        ? "ATTENDANCE"
+                        : "EXAMS";
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectTab(targetTab)}
+                        className="w-full text-left py-2.5 px-2 rounded-lg hover:bg-slate-50 transition-colors flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                              {item.category.replace("_", " ")}
+                            </span>
+                            <span className="font-bold text-slate-900 truncate">
+                              {item.title}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{item.subtitle}</p>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{item.subtitle}</p>
-                      </div>
-                      <div className="text-right shrink-0 space-y-0.5">
-                        <StatusBadge status={item.status} />
-                        <div className="text-[10px] text-slate-400">
-                          {formatDateTimeDisplay(item.timestamp)}
+                        <div className="text-right shrink-0 space-y-0.5">
+                          <StatusBadge status={item.status} />
+                          <div className="text-[10px] text-slate-400">
+                            {formatDateTimeDisplay(item.timestamp)}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </Card>
+          )}
+            </>
           )}
         </>
       ) : null}
