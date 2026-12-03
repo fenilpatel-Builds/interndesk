@@ -264,11 +264,10 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
         return {
           id: doc.id,
           title: doc.title,
-          subtitle: `Doc Ref: ${doc.document_number} • Issued: ${doc.issued_date} • Role: ${doc.recipient_role}`,
+          subtitle: `Issued: ${doc.issued_date} • Role: ${doc.recipient_role}`,
           pdfUrl,
           filename,
           status: doc.status,
-          verificationCode: doc.verification_code,
           letterText: doc.description_content || undefined,
         };
       });
@@ -839,7 +838,7 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                               type="text"
                               value={docSearch}
                               onChange={(e) => setDocSearch(e.target.value)}
-                              placeholder="Search title or ref..."
+                              placeholder="Search title or role..."
                               className="pl-8 pr-3 py-1 text-[11px] rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500 w-40"
                             />
                           </div>
@@ -889,22 +888,19 @@ export function Student360View({ email = "", id = "", name = "" }: Student360Vie
                           className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors space-y-2"
                         >
                           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
-                                  {doc.title}
+                            <div className="min-w-0 flex-1 flex flex-wrap md:flex-nowrap items-center gap-2">
+                              <span className="font-bold text-slate-900 text-xs sm:text-sm shrink-0">
+                                {doc.title}
+                              </span>
+                              <StatusBadge status={doc.status} />
+                              {doc.attached_file?.name && (
+                                <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full truncate max-w-40 shrink-0">
+                                  Attached: {doc.attached_file.name}
                                 </span>
-                                <StatusBadge status={doc.status} />
-                                {doc.attached_file?.name && (
-                                  <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full truncate max-w-44">
-                                    Attached: {doc.attached_file.name}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-500 truncate">
-                                Doc Ref: <strong className="font-mono text-slate-800">{doc.document_number}</strong> • Issued: {doc.issued_date} • Role: {doc.recipient_role}
-                                {doc.verification_code ? ` • Verify: ${doc.verification_code}` : ""}
-                              </div>
+                              )}
+                              <span className="text-[11px] text-slate-500 truncate">
+                                • Issued: {doc.issued_date} • Role: {doc.recipient_role}
+                              </span>
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
